@@ -1,0 +1,19 @@
+{
+  "name": "itsvibes-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Penampil docx, pptx, xlsx itsvibes (web dan WebView Android), dibangun ke folder web oleh deploy/build-web.sh",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "docx-preview": "^0.4.1",
+    "jszip": "^3.10.2",
+    "pptx-preview": "^1.0.7",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

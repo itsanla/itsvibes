@@ -2,7 +2,7 @@ import { router, usePathname } from 'expo-router'
 import { type MouseEvent, useMemo, useRef, useState } from 'react'
 import type { SessionSummary } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import { shortPath, timeAgo } from '../lib/format'
+import { sessionSub } from '../lib/format'
 import { Dialog, I, setUI, useUI } from './ui'
 
 function bucket(ms: number): string {
@@ -24,7 +24,7 @@ function groupSessions(list: SessionSummary[]): { label: string; items: SessionS
   if (attention.length) groups.push({ label: 'Perlu jawaban', items: attention })
   if (running.length) groups.push({ label: 'Berjalan', items: running })
   for (const s of rest) {
-    const label = bucket(s.mtime)
+    const label = bucket(s.lastAt ?? s.mtime)
     const g = groups.find(x => x.label === label)
     if (g) g.items.push(s)
     else groups.push({ label, items: [s] })
@@ -51,6 +51,11 @@ export default function Sidebar() {
   const [editing, setEditing] = useState<string | null>(null) // id sesi yang namanya sedang diubah
   const [draft, setDraft] = useState('')
   const cancelled = useRef(false)
+  const startEdit = (id: string, title: string) => {
+    if (picked) return
+    setDraft(title)
+    setEditing(id)
+  }
   const commitRename = (id: string, old: string) => {
     const t = draft.trim()
     setEditing(null)
@@ -61,7 +66,7 @@ export default function Sidebar() {
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const list = c.sessions.filter(s => !needle || s.title.toLowerCase().includes(needle) || s.cwd.toLowerCase().includes(needle))
-    return groupSessions([...list].sort((a, b) => b.mtime - a.mtime))
+    return groupSessions([...list].sort((a, b) => (b.lastAt ?? b.mtime) - (a.lastAt ?? a.mtime)))
   }, [c.sessions, q])
 
   const toggle = (id: string) => {
@@ -119,6 +124,7 @@ export default function Sidebar() {
         <input id="iv-search" placeholder="Cari sesi atau folder" value={q} onChange={e => setQ(e.target.value)} />
         {q ? <button className="iv-icon-btn" style={{ width: 22, height: 22 }} onClick={() => setQ('')}><I n="close" s={14} /></button> : <span className="iv-kbd">Ctrl+K</span>}
       </label>
+      <button className="iv-search-adv" onClick={() => setUI({ search: true })}><I n="search" s={13} /> Pencarian lanjutan di isi sesi</button>
       {picked ? (
         <div className="iv-bulk">
           <span>{picked.size} dipilih</span>
@@ -132,17 +138,21 @@ export default function Sidebar() {
           <div key={g.label}>
             <div className="iv-group">{g.label}</div>
             {g.items.map(s => (
-              <button
+              <div
                 key={s.id}
+                role="button"
+                tabIndex={0}
                 className={`iv-item${s.id === active && !picked ? ' active' : ''}`}
-                disabled={!!picked && locked(s)}
-                style={picked && locked(s) ? { opacity: 0.45 } : undefined}
+                style={picked && locked(s) ? { opacity: 0.45, pointerEvents: 'none' } : undefined}
                 onClick={() => (picked ? toggle(s.id) : router.push(`/session/${s.id}`))}
-                onDoubleClick={() => {
-                  if (picked) return
-                  setDraft(s.title)
-                  setEditing(s.id)
+                onKeyDown={e => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault()
+                    if (picked) toggle(s.id)
+                    else router.push(`/session/${s.id}`)
+                  }
                 }}
+                onDoubleClick={() => startEdit(s.id, s.title)}
               >
                 {picked ? <span className={`iv-check${picked.has(s.id) ? ' on' : ''}`}>{picked.has(s.id) ? <I n="check" s={13} w={3} c="#1a1a1a" /> : null}</span> : null}
                 <div className="iv-item-main">
@@ -166,15 +176,21 @@ export default function Sidebar() {
                         }
                       }}
                     />
-                  ) : <div className="iv-item-title" title="Klik dua kali untuk ganti nama">{s.title}</div>}
-                  <div className="iv-item-sub">{shortPath(s.cwd) || s.project} · {timeAgo(s.mtime)}{s.automated ? ' · otomatis' : ''}</div>
+                  ) : <div className="iv-item-title">{s.title}</div>}
+                  <div className="iv-item-sub">{sessionSub(s)}</div>
                 </div>
                 {s.pending > 0 ? <span className="iv-badge">{s.pending}</span>
                   : s.status === 'running' || s.status === 'starting' ? <span className="iv-dot run" title="Berjalan" />
                   : s.status === 'waiting' ? <span className="iv-dot warn" title="Menunggu kamu" />
                   : s.status === 'terminal' ? <span className="iv-tag">terminal</span>
                   : s.status === 'idle' ? <span className="iv-dot ok" title="Siap" /> : null}
-              </button>
+                {picked || editing === s.id ? null : (
+                  <button className="iv-item-rename" title="Ubah nama sesi" onClick={e => {
+                    e.stopPropagation()
+                    startEdit(s.id, s.title)
+                  }}><I n="pencil" s={14} /></button>
+                )}
+              </div>
             ))}
           </div>
         ))}

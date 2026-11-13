@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { EffortLevel } from '../../../shared/protocol'
 import { useWide } from '../lib/layout'
 import { C } from '../lib/theme'
@@ -6,6 +6,7 @@ import type { Attachment } from '../lib/images'
 import { AttachButton, AttachPreview } from './Attachments'
 import Icon from './Icon'
 import { effortLabel } from './ModelSheet'
+import { useHeldSend } from '../lib/heldSend'
 
 // Kolom ketik ala aplikasi Claude: kartu bulat berisi input teks, lalu baris tombol
 // (lampirkan, chip model+upaya yang membuka ModelSheet, kirim/hentikan).
@@ -31,13 +32,14 @@ export default function Composer({
   attachBusy: boolean
 }) {
   const showStop = busy && !!onStop
+  const held = useHeldSend({ attachBusy, canSend, busy, onSend })
   const wide = useWide()
   // browser desktop: Enter mengirim, Shift+Enter baris baru (seperti kebanyakan aplikasi chat)
   const onKeyPress = wide
     ? (e: { nativeEvent: { key: string; shiftKey?: boolean; isComposing?: boolean }; preventDefault: () => void }) => {
         if (e.nativeEvent.key === 'Enter' && !e.nativeEvent.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault()
-          if (canSend && !busy) onSend()
+          held.trySend()
         }
       }
     : undefined
@@ -67,8 +69,8 @@ export default function Composer({
             <Icon name="stop" size={14} color={C.bg} />
           </Pressable>
         ) : (
-          <Pressable style={[s.send, !canSend && s.sendOff]} disabled={!canSend} onPress={onSend}>
-            <Icon name="send" size={19} color={C.bg} />
+          <Pressable style={[s.send, !canSend && !attachBusy && s.sendOff]} disabled={!canSend && !attachBusy} onPress={held.trySend}>
+            {held.waiting ? <ActivityIndicator size="small" color={C.bg} /> : <Icon name="send" size={19} color={C.bg} />}
           </Pressable>
         )}
       </View>

@@ -6,7 +6,7 @@ import { Drawer, I } from './ui'
 
 export function BrowserBadge({ sessionId }: { sessionId: string }) {
   return (
-    <a className="iv-badge run" href={`/browser?s=${sessionId}`} target="_blank" rel="noopener" title="Buka layar browser di tab baru">
+    <a className="iv-cbadge run" href={`/browser?s=${sessionId}`} target="_blank" rel="noopener" title="Buka layar browser di tab baru">
       <i className="iv-dot run" />
       <I n="globe" s={13} />
       <span>Browser aktif</span>
@@ -21,7 +21,7 @@ export function ShellBadge({ shells }: { shells: ShellTask[] }) {
   if (!shells.length) return null
   return (
     <>
-      <button className="iv-badge run" onClick={() => setOpen(true)} title="Lihat shell yang sedang berjalan">
+      <button className="iv-cbadge run" onClick={() => setOpen(true)} title="Lihat shell yang sedang berjalan">
         <i className="iv-dot run" />
         <I n="terminal" s={13} />
         <span>{shells.length} shell aktif</span>

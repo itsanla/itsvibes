@@ -11,6 +11,31 @@ export function timeAgo(ms: number): string {
   return `${d.getDate()}/${d.getMonth() + 1}`
 }
 
+// baris kecil di bawah judul sesi: waktu pesan terakhir dan ukuran konteks (token setelah compact terakhir)
+export function sessionSub(x: { lastAt?: number; mtime: number; tokens?: number; activeBytes?: number; automated: boolean }): string {
+  return [
+    timeAgo(x.lastAt ?? x.mtime),
+    x.tokens ? `${Math.round(x.tokens / 1000)}k token` : null,
+    x.activeBytes ? megabytes(x.activeBytes) : null,
+    x.automated ? 'otomatis' : null,
+  ].filter(Boolean).join(' · ')
+}
+
+// ukuran sesi sejak compact terakhir: "0,4 MB", "12 MB"
+export function megabytes(b: number): string {
+  const mb = b / 1048576
+  return `${(mb < 10 ? mb.toFixed(1) : String(Math.round(mb))).replace('.', ',')} MB`
+}
+
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+// "7 November 2026 18.43" dalam zona waktu perangkat; tanpa Intl supaya sama di Hermes (Android) dan browser
+export function fullTime(ts: string | number): string {
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()} ${p(d.getHours())}.${p(d.getMinutes())}`
+}
+
 export function shortPath(p: string): string {
   return p.replace(/^\/home\/(itsanla|anla)/, '~')
 }

@@ -43,6 +43,7 @@ export default function SessionTools({ id }: { id?: string }) {
               {active ? <button className="iv-pop-item" onClick={() => { c.stop(id); close() }} style={{ color: 'var(--err)' }}><span className="n">Hentikan proses sesi ini</span></button> : null}
               <button className="iv-pop-item" onClick={() => { copyText(`claude --resume ${id}`); c.showToast('Perintah resume disalin'); close() }}><span><span className="n">Salin perintah claude --resume</span></span></button>
               <button className="iv-pop-item" onClick={() => { copyText(id); c.showToast('ID sesi disalin'); close() }}><span><span className="n">Salin ID sesi</span><small>{id}</small></span></button>
+              <button className="iv-pop-item" onClick={() => { c.toggleTimes(id); close() }}><span><span className="n">{c.showTimes(id) ? 'Sembunyikan waktu pesan' : 'Tampilkan waktu pesan'}</span></span></button>
               <button className="iv-pop-item" onClick={() => { void c.loadHistory(id); close() }}><span><span className="n">Muat ulang riwayat</span></span></button>
             </>
           )}

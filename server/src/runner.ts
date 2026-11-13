@@ -4,10 +4,10 @@ import path from 'node:path'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, PermissionResult, PermissionUpdate, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { BROWSER_ENABLED, BROWSER_PORT, CLAUDE_BIN, DEFAULT_CWD, IDLE_MS, MIN_COMPACT_TOKENS, STATE_DIR } from './config.ts'
-import { deleteSessionFiles, findFile, lastContextTokens, liveElsewhere, markCreated, meta, toItems, toolSummary } from './sessions.ts'
+import { deleteSessionFiles, diskAgentItems, diskAgents, findFile, lastContextTokens, liveElsewhere, markCreated, meta, toItems, toolSummary } from './sessions.ts'
 import { merapiModels, merapiPlan } from './merapi.ts'
 import { MERAPI_MODEL, prepareProduk, sourceEnv, sourceList, sourceReady } from './sources.ts'
-import { COMPACT_WINDOWS, type ShellTask } from '../../shared/protocol.ts'
+import { COMPACT_WINDOWS, type AgentInfo, type ShellTask } from '../../shared/protocol.ts'
 import type {
   AiSettings, Answer, ChatItem, ContextInfo, EffortLevel, ImageAttachment, ModelOption, PendingRequest, PermissionMode, PlanInfo,
   PlanWindow, Question, ServerMessage, SessionStatus, SourceId,
@@ -107,6 +107,7 @@ export class Run {
   private dirty = false // ada percakapan baru sejak compact terakhir
   private compacting = false
   private shells: ShellTask[] = []
+  private agents = new Map<string, { info: AgentInfo; items: ChatItem[] }>()
   private compactingSince = 0
   private closeAfterCompact = false
   private closed: (() => void)[] = []
@@ -161,7 +162,73 @@ export class Run {
     this.hub.events.toSubscribers(this.sessionId, msg)
   }
 
+  // sub-agent yang sudah tersimpan di JSONL sesi (sebelum restart, atau sesi lama); dimuat sekali lalu dipakai ulang
+  private disk: { info: AgentInfo; files: string[] }[] | null = null
+  private diskList(refresh = false) {
+    if (!this.sessionId) return []
+    if (this.disk === null || refresh) {
+      const f = findFile(this.sessionId)
+      this.disk = f ? diskAgents(f) : []
+    }
+    return this.disk
+  }
+
+  // isi dari JSONL bila ada (lengkap, termasuk prompt dari parent dan riwayat sebelum restart), kalau tidak dari catatan live
+  agentItems(id: string): ChatItem[] | undefined {
+    const d = this.diskList(true).find(a => a.info.id === id)
+    if (d) {
+      const items = diskAgentItems(d.files)
+      if (items.length) return items
+    }
+    return this.agents.get(id)?.items
+  }
+
+  allAgents(): AgentInfo[] {
+    const live = [...this.agents.values()].map(a => a.info)
+    const ids = new Set(live.map(a => a.id))
+    return [...live, ...this.diskList().map(d => d.info).filter(i => !ids.has(i.id))]
+  }
+
+  private agentItem(id: string, item: ChatItem) {
+    let a = this.agents.get(id)
+    if (!a) {
+      // sub-agent yang dilanjutkan lewat SendMessage tidak punya pemanggilan Task: daftarkan saat pesan pertamanya datang
+      const d = this.diskList().find(x => x.info.id === id) ?? this.diskList(true).find(x => x.info.id === id)
+      a = { info: { ...(d?.info ?? { id, name: 'agent', description: 'Sub-agent' }), status: 'running', startedAt: Date.now(), endedAt: undefined }, items: [] }
+      this.agents.set(id, a)
+      if (this.sessionId) this.hub.events.toAll(this.statusMessage())
+    }
+    if (a.info.status !== 'running') {
+      // agen yang dilanjutkan (SendMessage) memakai id Task aslinya: aktif lagi
+      a.info.status = 'running'
+      a.info.endedAt = undefined
+      if (this.sessionId) this.hub.events.toAll(this.statusMessage())
+    }
+    a.items.push(item)
+    if (a.items.length > 400) a.items.splice(0, a.items.length - 400)
+    this.hub.events.toSubscribers(this.sessionId, { t: 'agentItem', sessionId: this.sessionId, agentId: id, item })
+  }
+
   private item(item: ChatItem) {
+    if (item.k === 'tool' && (item.name === 'Task' || item.name === 'Agent') && !this.agents.has(item.id)) {
+      let input: { subagent_type?: string; description?: string; prompt?: string } = {}
+      try { input = JSON.parse(item.input) } catch { /* input dipotong: pakai ringkasan */ }
+      const name = input.subagent_type || 'general-purpose'
+      const info: AgentInfo = { id: item.id, name, description: input.description || item.summary, status: 'running', startedAt: Date.now() }
+      this.agents.set(item.id, { info, items: [] })
+      if (input.prompt) this.agentItem(item.id, { k: 'user', id: `${item.id}-prompt`, ts: item.ts, text: input.prompt })
+      if (this.sessionId) this.hub.events.toAll(this.statusMessage())
+    } else if (item.k === 'tool_result') {
+      const a = this.agents.get(item.toolUseId)
+      if (a && a.info.status === 'running') {
+        a.info.status = item.isError ? 'error' : 'done'
+        a.info.endedAt = Date.now()
+        // jawaban akhir sub-agent tidak datang sebagai pesan sidechain, hanya sebagai hasil Task
+        const last = a.items[a.items.length - 1]
+        if (!(last?.k === 'assistant' && last.text === item.text)) this.agentItem(item.toolUseId, { k: 'assistant', id: `${item.id}-final`, ts: item.ts, text: item.text })
+        this.hub.events.toAll(this.statusMessage())
+      }
+    }
     this.emit({ t: 'event', sessionId: this.sessionId, seq: ++this.seq, item })
   }
 
@@ -169,7 +236,7 @@ export class Run {
     return {
       t: 'status', sessionId: this.sessionId, status: this.status, mode: this.mode,
       pending: [...this.pending.values()].map(p => p.req), seq: this.seq, model: this.model || undefined,
-      effort: this.effort, source: this.source, shells: this.shells, compactingSince: this.compactingSince || undefined,
+      effort: this.effort, source: this.source, shells: this.shells, agents: this.allAgents().length ? this.allAgents() : undefined, compactingSince: this.compactingSince || undefined,
     }
   }
 
@@ -285,7 +352,11 @@ export class Run {
       return
     }
     if (m.type === 'assistant') {
-      if (m.parent_tool_use_id !== null) return // pesan subagent tidak ditampilkan, sama seperti terminal
+      if (m.parent_tool_use_id !== null) {
+        // pesan sub-agent tidak masuk percakapan utama (sama seperti terminal), hanya ke laci sub-agent
+        for (const it of toItems({ type: 'assistant', message: m.message, uuid: m.uuid, timestamp: new Date().toISOString() })) this.agentItem(m.parent_tool_use_id, it)
+        return
+      }
       for (const it of toItems({ type: 'assistant', message: m.message, uuid: m.uuid, timestamp: new Date().toISOString() })) {
         if (it.k === 'assistant') this.lastText = it.text
         this.item(it)
@@ -293,7 +364,12 @@ export class Run {
       return
     }
     if (m.type === 'user') {
-      if (m.parent_tool_use_id !== null) return
+      if (m.parent_tool_use_id !== null) {
+        for (const it of toItems({ type: 'user', message: m.message, uuid: m.uuid, timestamp: new Date().toISOString() })) {
+          if (it.k === 'tool_result') this.agentItem(m.parent_tool_use_id, it)
+        }
+        return
+      }
       for (const it of toItems({ type: 'user', message: m.message, uuid: m.uuid, timestamp: new Date().toISOString() })) {
         if (it.k === 'tool_result') this.item(it)
       }
@@ -325,6 +401,8 @@ export class Run {
     }
     if (m.type === 'result') {
       this.compactingSince = 0
+      // giliran utama selesai: agen yang dilanjutkan (tanpa tool_result sendiri) ikut selesai
+      for (const a of this.agents.values()) if (a.info.status === 'running') { a.info.status = 'done'; a.info.endedAt = Date.now() }
       this.setStatus(this.pending.size ? 'waiting' : 'idle')
       this.tokensSentAt = 0
       if (this.tokens) this.setTokens(this.tokens)

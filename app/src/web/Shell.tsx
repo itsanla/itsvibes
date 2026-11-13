@@ -4,6 +4,7 @@ import { useClient } from '../lib/client'
 import { CSS } from './styles'
 import SettingsDialog from './SettingsDialog'
 import ShortcutsDialog from './ShortcutsDialog'
+import SearchOverlay from './SearchOverlay'
 import Sidebar, { newSession } from './Sidebar'
 import UsagePanel from './UsagePanel'
 import { getUI, setUI, useUI } from './ui'
@@ -85,6 +86,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       {ui.panelOpen ? <UsagePanel id={activeId} /> : null}
       {ui.settings ? <SettingsDialog /> : null}
       {ui.shortcuts ? <ShortcutsDialog /> : null}
+      {ui.search ? <SearchOverlay /> : null}
       {toast ? <div className="iv-toast" role="status">{toast}</div> : null}
     </>
   )

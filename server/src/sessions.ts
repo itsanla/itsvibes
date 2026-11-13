@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import readline from 'node:readline'
 import path from 'node:path'
 import { LIVE_DIR, PROJECTS_DIR, STATE_DIR } from './config.ts'
-import type { ChatItem, HistoryPage } from '../../shared/protocol.ts'
+import type { AgentInfo, ChatItem, HistoryPage } from '../../shared/protocol.ts'
 
 // Membaca sesi Claude Code langsung dari ~/.claude/projects/<proyek>/<id>.jsonl, sama seperti menu /resume.
 
@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SDK_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
 
 export interface SessionFile { id: string; file: string; project: string; size: number; mtime: number }
-interface Meta { size: number; mtime: number; title: string; source: 'custom' | 'ai' | 'prompt'; cwd: string; sdk: boolean }
+interface Meta { size: number; mtime: number; title: string; source: 'custom' | 'ai' | 'prompt'; cwd: string; sdk: boolean; lastAt?: number; ctx?: number; compactAt?: number }
 
 const META_FILE = path.join(STATE_DIR, 'meta-cache.json')
 const CREATED_FILE = path.join(STATE_DIR, 'created.json')
@@ -207,7 +207,8 @@ function firstPrompt(head: string): string {
 
 export function meta(f: SessionFile): Meta {
   const cached = metaCache[f.file]
-  if (cached && cached.size === f.size && cached.mtime === f.mtime) return cached
+  // cwd kosong = dihitung saat berkas masih terlalu pendek (belum ada baris dengan cwd): jangan dipercaya, hitung ulang
+  if (cached && cached.cwd && cached.lastAt !== undefined && cached.compactAt !== undefined && cached.size === f.size && cached.mtime === f.mtime) return cached
   let fileTitle = ''
   try {
     fileTitle = JSON.parse(fs.readFileSync(path.join(path.dirname(f.file), f.id, 'custom-title.json'), 'utf8')).customTitle ?? ''
@@ -215,7 +216,7 @@ export function meta(f: SessionFile): Meta {
     // tidak semua sesi punya custom-title.json
   }
   let m: Meta
-  if (cached?.source && f.size >= cached.size) {
+  if (cached?.source && cached.cwd && f.size >= cached.size) {
     // berkas hanya bertambah: judul lama tetap berlaku kecuali ada /rename atau judul AI baru di bagian tambahan
     const t = findTitle(f.file, f.size, Math.max(0, cached.size - (1 << 16)))
     m = { ...cached, size: f.size, mtime: f.mtime }
@@ -234,6 +235,11 @@ export function meta(f: SessionFile): Meta {
       sdk: entry !== undefined && SDK_ENTRYPOINTS.has(entry),
     }
   }
+  Object.assign(m, tailInfo(f))
+  // berkas hanya bertambah: compact baru (kalau ada) pasti di bagian tambahan, jadi cukup pindai bagian itu
+  const grown = cached?.compactAt !== undefined && f.size >= cached.size
+  const found = lastCompact(f, grown ? Math.max(0, cached!.size - 4096) : 0)
+  m.compactAt = found >= 0 ? found : grown ? cached!.compactAt : 0
   metaCache[f.file] = m
   metaDirty = true
   return m
@@ -288,35 +294,86 @@ export function liveElsewhere(): Map<string, number> {
 }
 
 // Token konteks terakhir sesi yang tidak berjalan: usage panggilan terakhir, atau hasil compact kalau lebih baru
-export function lastContextTokens(f: SessionFile): number {
-  let lines: string[]
-  try {
-    const fd = fs.openSync(f.file, 'r')
+// Dari ujung berkas: waktu pesan terakhir (pengguna atau Claude, bukan sub-agent) dan ukuran konteks saat ini
+// (token setelah compact terakhir: dari baris compact_boundary atau usage balasan terakhir). 2 MB dulu, 8 MB bila belum ketemu.
+function tailInfo(f: SessionFile): { lastAt: number; ctx: number } {
+  let lastAt = 0
+  let ctx = 0
+  for (const span of [2 << 20, 8 << 20]) {
+    let lines: string[]
     try {
-      const n = Math.min(f.size, 8 << 20)
-      const buf = Buffer.alloc(n)
-      fs.readSync(fd, buf, 0, n, f.size - n)
-      lines = buf.toString('utf8').split('\n')
-    } finally {
-      fs.closeSync(fd)
-    }
-  } catch {
-    return 0
-  }
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i]
-    if (!l.includes('"compact_boundary"') && !l.includes('"cache_read_input_tokens"')) continue
-    try {
-      const d = JSON.parse(l)
-      if (d.type === 'system' && d.subtype === 'compact_boundary' && d.compactMetadata?.postTokens) return d.compactMetadata.postTokens
-      const u = d.type === 'assistant' && !d.isSidechain ? d.message?.usage : null
-      const total = u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : 0
-      if (total) return total
+      const fd = fs.openSync(f.file, 'r')
+      try {
+        const n = Math.min(f.size, span)
+        const buf = Buffer.alloc(n)
+        fs.readSync(fd, buf, 0, n, f.size - n)
+        lines = buf.toString('utf8').split('\n')
+      } finally {
+        fs.closeSync(fd)
+      }
     } catch {
-      // baris pertama di jendela bisa terpotong
+      return { lastAt, ctx }
     }
+    for (let i = lines.length - 1; i >= 0 && (!lastAt || !ctx); i--) {
+      const l = lines[i]
+      const msg = !lastAt && (l.startsWith('{"parentUuid"') || l.includes('"type":"user"') || l.includes('"type":"assistant"'))
+      if (!msg && (ctx || (!l.includes('"compact_boundary"') && !l.includes('"cache_read_input_tokens"')))) continue
+      try {
+        const d = JSON.parse(l)
+        if (!lastAt && (d.type === 'user' || d.type === 'assistant') && !d.isSidechain && !d.isMeta && d.timestamp) {
+          const t = Date.parse(d.timestamp)
+          if (t) lastAt = t
+        }
+        if (!ctx) {
+          if (d.type === 'system' && d.subtype === 'compact_boundary' && d.compactMetadata?.postTokens) ctx = d.compactMetadata.postTokens
+          const u = d.type === 'assistant' && !d.isSidechain ? d.message?.usage : null
+          const total = u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : 0
+          if (total) ctx = total
+        }
+      } catch {
+        // baris pertama di jendela bisa terpotong
+      }
+    }
+    if ((lastAt && ctx) || f.size <= span) break
   }
-  return 0
+  return { lastAt, ctx }
+}
+
+// Posisi byte baris compact terakhir (dari belakang, per potongan 4 MB, berhenti di `from`); -1 bila tidak ada.
+// Bagian setelahnya = isi sesi yang masih dipakai, karena percakapan sebelum compact sudah diringkas.
+const BOUNDARY = Buffer.from('"subtype":"compact_boundary"')
+function lastCompact(f: SessionFile, from: number): number {
+  let fd: number
+  try {
+    fd = fs.openSync(f.file, 'r')
+  } catch {
+    return -1
+  }
+  try {
+    const CHUNK = 4 << 20
+    let end = f.size
+    while (end > from) {
+      const start = Math.max(from, end - CHUNK)
+      // tumpang tindih sepanjang penanda supaya penanda yang terbelah di batas potongan tetap ketemu
+      const n = Math.min(f.size, end + BOUNDARY.length) - start
+      const buf = Buffer.alloc(n)
+      fs.readSync(fd, buf, 0, n, start)
+      const i = buf.lastIndexOf(BOUNDARY)
+      if (i >= 0) {
+        // awal baris: cari baris baru sebelumnya (bisa di potongan sebelumnya untuk baris yang sangat panjang, jarang)
+        const nl = buf.lastIndexOf(10, i)
+        return nl >= 0 ? start + nl + 1 : start
+      }
+      end = start
+    }
+    return -1
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+export function lastContextTokens(f: SessionFile): number {
+  return tailInfo(f).ctx
 }
 
 // ---------- riwayat percakapan ----------
@@ -483,4 +540,103 @@ export function history(f: SessionFile, before: number | undefined, limit: numbe
   } finally {
     fs.closeSync(fd)
   }
+}
+
+// Sub-agent tersimpan Claude Code di <sesi>/subagents/agent-<id>.jsonl dengan agent-<id>.meta.json (deskripsi, tipe, toolUseId).
+// toolUseId = id pemanggilan Task, sama dengan parent_tool_use_id pesan sub-agent itu (juga saat dilanjutkan lewat SendMessage).
+export interface DiskAgent { info: AgentInfo; files: string[] }
+
+export function diskAgents(f: SessionFile): DiskAgent[] {
+  const dir = path.join(path.dirname(f.file), f.id, 'subagents')
+  let names: string[]
+  try {
+    names = fs.readdirSync(dir).filter(n => n.endsWith('.meta.json'))
+  } catch {
+    return []
+  }
+  const byId = new Map<string, DiskAgent>()
+  for (const n of names) {
+    const m = readJson<{ toolUseId?: string; agentType?: string; description?: string } | null>(path.join(dir, n), null)
+    if (!m?.toolUseId) continue
+    const file = path.join(dir, n.replace(/\.meta\.json$/, '.jsonl'))
+    let st: fs.Stats
+    try {
+      st = fs.statSync(file)
+    } catch {
+      continue
+    }
+    const cur = byId.get(m.toolUseId)
+    if (cur) {
+      cur.files.push(file)
+      cur.info.endedAt = Math.max(cur.info.endedAt ?? 0, st.mtimeMs)
+      cur.info.startedAt = Math.min(cur.info.startedAt, st.birthtimeMs || st.mtimeMs)
+    } else {
+      byId.set(m.toolUseId, {
+        info: { id: m.toolUseId, name: m.agentType || 'agent', description: m.description || 'Sub-agent', status: 'done', startedAt: st.birthtimeMs || st.mtimeMs, endedAt: st.mtimeMs },
+        files: [file],
+      })
+    }
+  }
+  return [...byId.values()]
+}
+
+export function diskAgentItems(files: string[]): ChatItem[] {
+  const out: ChatItem[] = []
+  for (const file of files.sort()) {
+    let text: string
+    try {
+      text = fs.readFileSync(file, 'utf8')
+    } catch {
+      continue
+    }
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        out.push(...toItems(JSON.parse(line)))
+      } catch { /* baris terpotong */ }
+    }
+  }
+  return out.length > 400 ? out.slice(-400) : out
+}
+
+export function diskAgentById(sessionId: string, agentId: string): DiskAgent | undefined {
+  const f = findFile(sessionId)
+  return f ? diskAgents(f).find(a => a.info.id === agentId) : undefined
+}
+
+// Riwayat mulai dari satu pesan (hasil pencarian): beberapa item sebelum baris di `offset` sebagai konteks, lalu semua item
+// sampai akhir berkas. `before` tetap berlaku, jadi riwayat lebih lama masih dimuat saat menggulir ke atas.
+const FROM_MAX = 3000
+export function historyFrom(f: SessionFile, offset: number): HistoryPage & { cut: boolean } {
+  const start = Math.max(0, Math.min(offset, f.size))
+  const prev = history(f, start, 12)
+  const items: ChatItem[] = [...prev.items]
+  let cut = false
+  const fd = fs.openSync(f.file, 'r')
+  try {
+    let pos = start
+    let carry = ''
+    const CHUNK = 4 << 20
+    while (pos < f.size && !cut) {
+      const n = Math.min(CHUNK, f.size - pos)
+      const buf = Buffer.alloc(n)
+      fs.readSync(fd, buf, 0, n, pos)
+      pos += n
+      const lines = (carry + buf.toString('utf8')).split('\n')
+      carry = pos < f.size ? (lines.pop() ?? '') : ''
+      for (const line of lines) {
+        if (!line.trim()) continue
+        try {
+          items.push(...toItems(JSON.parse(line)))
+        } catch { /* baris terpotong */ }
+        if (items.length - prev.items.length >= FROM_MAX) {
+          cut = true
+          break
+        }
+      }
+    }
+  } finally {
+    fs.closeSync(fd)
+  }
+  return { items, before: prev.before, cut }
 }

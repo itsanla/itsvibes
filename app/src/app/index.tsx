@@ -1,15 +1,24 @@
 import { Redirect, Stack, router } from 'expo-router'
+import { useEffect } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import Icon from '../components/Icon'
 import NotifToggle from '../components/NotifToggle'
 import SessionList from '../components/SessionList'
 import { useClient } from '../lib/client'
+import { lastSession } from '../lib/drawer'
 import { useWide } from '../lib/layout'
 import { C } from '../lib/theme'
 
 export default function Sessions() {
   const c = useClient()
   const wide = useWide()
+
+  // HP: tidak ada layar daftar sesi lagi (daftarnya di sidebar ☰); buka percakapan terakhir, atau sesi baru
+  const toChat = c.ready && c.paired && !wide
+  useEffect(() => {
+    if (!toChat) return
+    void lastSession.get().then(id => router.replace(id ? `/session/${id}` : '/new'))
+  }, [toChat])
 
   if (!c.ready) return <View style={s.center}><ActivityIndicator color={C.accent} /></View>
   if (!c.paired) return <Redirect href="/pair" />
@@ -26,6 +35,8 @@ export default function Sessions() {
       </View>
     )
   }
+
+  if (toChat) return <View style={s.center}><ActivityIndicator color={C.accent} /></View>
 
   const dot = c.conn === 'online' ? C.ok : c.conn === 'connecting' ? C.warn : C.err
   return (

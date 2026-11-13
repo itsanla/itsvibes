@@ -50,7 +50,7 @@ export default function Settings() {
         <Text style={s.help}>
           {WEB
             ? 'Notifikasi muncul saat Claude selesai, butuh izin, atau error, selama tab itsvibes terbuka (boleh di latar belakang). Browser akan meminta izin notifikasi saat dinyalakan.'
-            : 'Mode siaga menjaga koneksi ke Bima di latar belakang supaya notifikasi selesai, butuh izin, dan error tetap masuk walau aplikasi ditutup.'}
+            : 'Mode siaga menjaga koneksi ke Bima di latar belakang supaya notifikasi saat Claude selesai tetap masuk walau aplikasi ditutup. Hanya ada satu jenis notifikasi: selesai.'}
         </Text>
         <Line label="Status" value={!Notifier ? 'Tidak tersedia di build ini' : !siaga ? 'Mati' : ns?.connected ? 'Aktif, tersambung' : 'Aktif, menyambung…'} />
         {Notifier ? (

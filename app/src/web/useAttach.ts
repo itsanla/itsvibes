@@ -1,11 +1,29 @@
 import { type DragEvent, useCallback, useEffect, useState } from 'react'
 import { client } from '../lib/client'
+import { loadAttachments, saveAttachments } from './useDraft'
 import { type Attachment, MAX_IMAGES, attachDoc, attachFile } from '../lib/images'
 
 // Lampiran gambar di desktop: tombol pilih berkas, seret-lepas, dan tempel (Ctrl+V) dari clipboard
-export function useAttach() {
+export function useAttach(draftKey?: string) {
   const [items, setItems] = useState<Attachment[]>([])
   const [busy, setBusy] = useState(false)
+  const [restored, setRestored] = useState(!draftKey)
+
+  // lampiran draf sesi ini dikembalikan sekali saat dibuka, lalu setiap perubahan disimpan
+  useEffect(() => {
+    if (!draftKey) return
+    let live = true
+    void loadAttachments(draftKey).then(saved => {
+      if (!live) return
+      if (saved.length) setItems(cur => [...saved, ...cur].slice(0, MAX_IMAGES))
+      setRestored(true)
+    })
+    return () => { live = false }
+  }, [draftKey])
+
+  useEffect(() => {
+    if (draftKey && restored) void saveAttachments(draftKey, items)
+  }, [draftKey, restored, items])
 
   const add = useCallback((files: File[]) => {
     if (!files.length) return

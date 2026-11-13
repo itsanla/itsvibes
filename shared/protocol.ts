@@ -13,11 +13,27 @@ export interface SessionSummary {
   project: string // nama folder di ~/.claude/projects
   mtime: number // ms
   size: number
+  lastAt?: number // ms, waktu pesan terakhir (pengguna atau Claude), bukan waktu berkas berubah
+  tokens?: number // ukuran konteks saat ini (setelah compact terakhir)
+  activeBytes?: number // ukuran berkas JSONL sejak compact terakhir (seluruh berkas bila belum pernah compact)
   status: SessionStatus
   mode?: PermissionMode
   automated: boolean // sesi claude -p / Agent SDK yang bukan dibuat dari itsvibes (Hermes dan sejenisnya)
   pending: number // jumlah permintaan izin / pertanyaan yang menunggu jawaban
 }
+
+// Pencarian lanjutan di isi semua sesi (teks pesan, input tool, hasil tool)
+export interface SearchHit {
+  uuid: string // uuid baris JSONL
+  target: string // id item chat yang dituju (uuid untuk pesan, id tool_use untuk tool)
+  ts: string
+  kind: 'user' | 'assistant' | 'tool'
+  snippet: string
+  offset: number // posisi byte baris di JSONL, untuk memuat riwayat mulai dari pesan ini
+  count: number // kemunculan di baris ini
+}
+export interface SearchSession { id: string; title: string; count: number; messages: number; hits: SearchHit[] } // messages: jumlah pesan yang cocok (hits dibatasi)
+export interface SearchResult { q: string; total: number; sessions: SearchSession[]; ms: number; truncated: boolean }
 
 export type ChatItem =
   | { k: 'user'; id: string; ts: string; text: string; images?: number }
@@ -31,6 +47,9 @@ export type ChatItem =
 
 // shell latar belakang (Bash run_in_background, Monitor) yang masih hidup di sesi
 export interface ShellTask { id: string; type: string; description: string }
+
+// sub-agent (tool Task/Agent) yang dijalankan sesi; itemnya hanya tersimpan selama sesi hidup di server
+export interface AgentInfo { id: string; name: string; description: string; status: 'running' | 'done' | 'error'; startedAt: number; endedAt?: number }
 
 export interface HistoryPage {
   items: ChatItem[]
@@ -108,6 +127,8 @@ export type ClientMessage =
   | { t: 'setSource'; source: SourceId; sessionId?: string }
   | { t: 'deleteSessions'; ids: string[] }
   | { t: 'rename'; sessionId: string; title: string }
+  | { t: 'agent'; sessionId: string; agentId: string } // minta isi percakapan satu sub-agent
+  | { t: 'agents'; sessionId: string } // minta daftar sub-agent sesi (dari disk, juga untuk sesi yang tidak aktif)
   | { t: 'setCompactWindow'; tokens: number }
   | { t: 'answer'; answer: Answer }
   | { t: 'interrupt'; sessionId: string }
@@ -121,12 +142,15 @@ export type ServerMessage =
   | {
       t: 'status'; sessionId: string; status: SessionStatus; mode?: PermissionMode; pending: PendingRequest[]; seq?: number
       model?: string; effort?: EffortLevel
-      source?: SourceId; shells?: ShellTask[]; compactingSince?: number // compactingSince: ms epoch saat compact dimulai, kosong kalau tidak sedang compact
+      source?: SourceId; shells?: ShellTask[]; agents?: AgentInfo[]; compactingSince?: number // compactingSince: ms epoch saat compact dimulai, kosong kalau tidak sedang compact
     }
   | { t: 'models'; models: ModelOption[] }
   | { t: 'usage'; sessionId?: string; source?: SourceId; context: ContextInfo | null; plan: PlanInfo | null }
   | { t: 'settings'; settings: AiSettings }
   | { t: 'renamed'; sessionId: string; title: string }
+  | { t: 'agent'; sessionId: string; agentId: string; items: ChatItem[] }
+  | { t: 'agents'; sessionId: string; agents: AgentInfo[] }
+  | { t: 'agentItem'; sessionId: string; agentId: string; item: ChatItem }
   | { t: 'sessionsDeleted'; deleted: string[]; skipped: { id: string; reason: string }[] }
   | { t: 'plan'; plan: PlanInfo | null } // kuota sumber aktif, disiarkan berkala
   | { t: 'tokens'; sessionId: string; total: number } // token konteks sesi, diperbarui selama Claude menjawab

@@ -2,7 +2,7 @@ import { isValidElement, memo, type ReactNode, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
-import { isFilePath, splitPaths } from '../lib/filepaths'
+import { isCodePath, isFilePath, splitPaths } from '../lib/filepaths'
 import { FileChip, Linkified } from './FileLinks'
 import { I, copyText } from './ui'
 
@@ -42,7 +42,7 @@ function Pre({ children }: { children?: ReactNode }) {
   return <CodeBlock lang={lang} text={text}>{lang ? children : undefined}</CodeBlock>
 }
 
-// path gambar/PDF di teks atau kode inline jadi tautan ke drawer pratinjau
+// path gambar/PDF/dokumen Office di teks atau kode inline jadi tautan ke drawer pratinjau
 type Node = { type: string; value?: string; url?: string; children?: Node[] }
 function linkPaths(node: Node) {
   if (!node.children || node.type === 'link' || node.type === 'code') return
@@ -50,7 +50,7 @@ function linkPaths(node: Node) {
   for (const ch of node.children) {
     if (ch.type === 'text' && ch.value) {
       for (const p of splitPaths(ch.value)) next.push(typeof p === 'string' ? { type: 'text', value: p } : { type: 'link', url: 'ivfile:' + p.path, children: [{ type: 'text', value: p.path }] })
-    } else if (ch.type === 'inlineCode' && ch.value && isFilePath(ch.value)) {
+    } else if (ch.type === 'inlineCode' && ch.value && isCodePath(ch.value)) {
       next.push({ type: 'link', url: 'ivfile:' + ch.value, children: [ch] })
     } else {
       linkPaths(ch)
@@ -61,10 +61,19 @@ function linkPaths(node: Node) {
 }
 const remarkFilePaths = () => (tree: Node) => linkPaths(tree)
 
+const decodePath = (p: string) => {
+  try {
+    return decodeURIComponent(p)
+  } catch {
+    return p
+  }
+}
+
 const components = {
   pre: Pre,
   a: ({ href, children }: { href?: string; children?: ReactNode }) => {
-    if (href?.startsWith('ivfile:')) return <FileChip path={href.slice(7)}>{children}</FileChip>
+    // react-markdown meng-encode URL (spasi jadi %20), jadi path dikembalikan dulu
+    if (href?.startsWith('ivfile:')) return <FileChip path={decodePath(href.slice(7))}>{children}</FileChip>
     if (href && isFilePath(href)) return <FileChip path={href}>{children}</FileChip>
     return <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
   },

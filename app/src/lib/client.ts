@@ -3,9 +3,8 @@ import { AppState, PermissionsAndroid, Platform } from 'react-native'
 import Notifier from './notifier'
 import { storage } from './storage'
 import type {
-  AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId,
-} from '../../../shared/protocol'
+  AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult } from '../../../shared/protocol'
 
 // Satu koneksi WebSocket ke itsvibes-server untuk seluruh aplikasi. Layar membaca state lewat useClient().
 
@@ -20,7 +19,7 @@ export interface Chat {
 
 export interface RunState {
   status: SessionStatus; mode?: PermissionMode; pending: PendingRequest[]; model?: string; effort?: EffortLevel
-  source?: SourceId; shells: ShellTask[]; compactingSince?: number
+  source?: SourceId; shells: ShellTask[]; agents: AgentInfo[]; compactingSince?: number
 }
 export interface Usage { context: ContextInfo | null; plan: PlanInfo | null; at: number }
 export type Conn = 'none' | 'connecting' | 'online' | 'offline' | 'unauthorized'
@@ -59,6 +58,8 @@ class Client {
   private listeners = new Set<() => void>()
   private waiters = new Map<string, { resolve: (id: string) => void; reject: (e: Error) => void }>()
   private open = new Set<string>()
+  private agentChats = new Map<string, ChatItem[]>() // isi percakapan sub-agent, kunci sessionId/agentId
+  private agentLists = new Map<string, AgentInfo[]>() // daftar sub-agent dari disk, untuk sesi yang tidak sedang berjalan
   private focusId: string | null = null
   private toastTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -225,6 +226,13 @@ class Client {
     return `${this.url}/api/file?${q}`
   }
 
+  // penampil docx/pptx/xlsx (/viewer.html di Bima); token lewat fragmen #, jadi tidak terkirim ke server atau tercatat di log proxy
+  viewerUrl(path: string, cwd?: string): string {
+    const q = new URLSearchParams({ path, token: this.token })
+    if (cwd) q.set('cwd', cwd)
+    return `${this.url}/viewer.html#${q}`
+  }
+
   async fetchFileData(path: string, cwd?: string): Promise<{ uri: string; name: string }> {
     await this.init()
     if (!this.token) throw new Error('Belum dipasangkan dengan Bima')
@@ -389,6 +397,18 @@ class Client {
       case 'tokens':
         this.tokens.set(m.sessionId, m.total)
         break
+      case 'agent':
+        this.agentChats.set(`${m.sessionId}/${m.agentId}`, m.items)
+        break
+      case 'agents':
+        this.agentLists.set(m.sessionId, m.agents)
+        break
+      case 'agentItem': {
+        const k = `${m.sessionId}/${m.agentId}`
+        const cur = this.agentChats.get(k)
+        if (cur && !cur.some(i => i.id === m.item.id)) this.agentChats.set(k, [...cur, m.item])
+        break
+      }
       case 'renamed':
         this.sessions = this.sessions.map(x => (x.id === m.sessionId ? { ...x, title: m.title } : x))
         break
@@ -410,7 +430,7 @@ class Client {
         const prev = this.runs.get(m.sessionId)
         this.runs.set(m.sessionId, {
           status: m.status, mode: m.mode, pending: m.pending, model: m.model, effort: m.effort,
-          source: m.source, shells: m.shells ?? [], compactingSince: m.compactingSince,
+          source: m.source, shells: m.shells ?? [], agents: m.agents ?? [], compactingSince: m.compactingSince,
         })
         // perbarui lingkar konteks setiap kali Claude selesai satu giliran
         if (m.status === 'idle' && prev?.status !== 'idle' && this.open.has(m.sessionId)) this.requestUsage(m.sessionId)
@@ -486,14 +506,35 @@ class Client {
     this.raw({ t: 'unsubscribe', sessionId: id })
   }
 
+  // lompatan dari pencarian lanjutan: riwayat dimuat mulai dari pesan itu, lalu tampilan menggulir ke item `target`
+  private jumps = new Map<string, { offset: number; target: string; q: string; loaded: boolean }>()
+  jumpTo(id: string, offset: number, target: string, q = '') {
+    this.jumps.set(id, { offset, target, q, loaded: false })
+    if (this.open.has(id)) void this.loadHistory(id)
+  }
+
+  // id item yang harus dituju setelah riwayat lompatan termuat (sekali); null bila tidak ada
+  takeJump(id: string): { target: string; q: string } | null {
+    const j = this.jumps.get(id)
+    if (!j?.loaded) return null
+    this.jumps.delete(id)
+    return { target: j.target, q: j.q }
+  }
+
+  search(q: string): Promise<SearchResult> {
+    return this.api<SearchResult>(`/api/search?q=${encodeURIComponent(q)}${this.showAutomated ? '&automated=1' : ''}`)
+  }
+
   async loadHistory(id: string, older = false) {
     const c = this.chat(id)
     if (c.loading || (older && c.before === null)) return
     c.loading = true
     this.changed()
     try {
-      const q = older && c.before !== null ? `&before=${c.before}` : ''
+      const jump = older ? undefined : this.jumps.get(id)
+      const q = older && c.before !== null ? `&before=${c.before}` : jump ? `&from=${jump.offset}` : ''
       const page = await this.api<HistoryPage>(`/api/sessions/${id}/history?limit=120${q}`)
+      if (jump) jump.loaded = true
       if (older) {
         const have = new Set(c.items.map(i => i.id))
         c.items = [...page.items.filter(i => !have.has(i.id)), ...c.items]
@@ -571,6 +612,35 @@ class Client {
 
   deleteSessions(ids: string[]) {
     if (!this.raw({ t: 'deleteSessions', ids })) this.showToast('Belum tersambung ke Bima')
+  }
+
+  agentItems(sessionId: string, agentId: string): ChatItem[] | undefined {
+    return this.agentChats.get(`${sessionId}/${agentId}`)
+  }
+
+  // waktu pesan ditampilkan untuk semua pesan sesi ini (menu titik 3 → Tampilkan waktu); bawaan tersembunyi
+  private timesOn = new Set<string>()
+  showTimes(sessionId: string): boolean {
+    return this.timesOn.has(sessionId)
+  }
+
+  toggleTimes(sessionId: string) {
+    if (!this.timesOn.delete(sessionId)) this.timesOn.add(sessionId)
+    this.changed()
+  }
+
+  // sub-agent sesi ini: dari sesi yang berjalan, kalau kosong dari daftar di disk
+  sessionAgents(sessionId: string): AgentInfo[] {
+    const live = this.runs.get(sessionId)?.agents
+    return live?.length ? live : this.agentLists.get(sessionId) ?? []
+  }
+
+  requestAgents(sessionId: string) {
+    this.raw({ t: 'agents', sessionId })
+  }
+
+  requestAgent(sessionId: string, agentId: string) {
+    this.raw({ t: 'agent', sessionId, agentId })
   }
 
   rename(sessionId: string, title: string) {

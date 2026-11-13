@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import Icon from '../components/Icon'
 import NotifToggle from '../components/NotifToggle'
 import SessionList from '../components/SessionList'
+import SideDrawer from '../components/SideDrawer'
 import Toast from '../components/Toast'
 import { client, useClient } from '../lib/client'
 import { useWide } from '../lib/layout'
@@ -47,9 +48,11 @@ function Shell() {
           <Stack.Screen name="pair" options={{ title: 'Pasangkan dengan Bima' }} />
           <Stack.Screen name="new" options={{ title: 'Sesi baru' }} />
           <Stack.Screen name="settings" options={{ title: 'Pengaturan' }} />
+          <Stack.Screen name="search" options={{ title: 'Pencarian lanjutan' }} />
           <Stack.Screen name="session/[id]" options={{ headerShown: false }} />
         </Stack>
       </View>
+      {!wide && c.paired ? <SideDrawer /> : null}
     </View>
   )
 }

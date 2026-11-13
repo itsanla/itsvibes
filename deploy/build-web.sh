@@ -8,6 +8,8 @@ OUT=$HOME/.local/state/itsvibes
 cd "$APP"
 rm -rf "$OUT/web.new" "$OUT/web.old"
 npx expo export -p web --output-dir "$OUT/web.new"
+# penampil docx/pptx/xlsx (viewer/): /viewer.html, dipakai drawer web dan WebView aplikasi Android
+(cd ../viewer && npm ci --no-audit --no-fund --loglevel=error && node build.mjs "$OUT/web.new")
 [ -d "$OUT/web" ] && mv "$OUT/web" "$OUT/web.old"
 mv "$OUT/web.new" "$OUT/web"
 rm -rf "$OUT/web.old"

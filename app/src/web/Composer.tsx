@@ -2,6 +2,7 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react'
 import { type Attachment, DOC_ACCEPT } from '../lib/images'
 import ModelChip from './ModelChip'
 import { I } from './ui'
+import { useHeldSend } from '../lib/heldSend'
 import type { EffortLevel, ModelOption } from '../../../shared/protocol'
 
 // Kolom ketik desktop: textarea yang tumbuh otomatis, lampiran gambar, chip model/upaya, kirim/hentikan.
@@ -29,6 +30,7 @@ export default function Composer(p: {
 }) {
   const ta = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
+  const held = useHeldSend({ attachBusy: p.attachBusy, canSend: p.canSend, busy: p.busy, onSend: p.onSend })
 
   useLayoutEffect(() => {
     const el = ta.current
@@ -60,7 +62,7 @@ export default function Composer(p: {
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            if (p.canSend && !p.busy) p.onSend()
+            held.trySend()
           } else if (e.key === 'Escape' && p.busy && p.onStop) {
             p.onStop()
           }
@@ -81,13 +83,17 @@ export default function Composer(p: {
             e.target.value = ''
           }}
         />
-        <ModelChip models={p.models} model={p.model} effort={p.effort} onModel={p.onModel} onEffort={p.onEffort} />
-        {p.extra}
-        <div className="iv-spacer" />
+        {/* satu baris yang bisa digeser (Shift + roda mouse); tidak membungkus ke baris baru */}
+        <div className="iv-compose-scroll">
+          <ModelChip models={p.models} model={p.model} effort={p.effort} onModel={p.onModel} onEffort={p.onEffort} />
+          {p.extra}
+        </div>
         {p.busy && p.onStop ? (
           <button className="iv-send stop" onClick={p.onStop} title="Hentikan (Esc)"><I n="stop" s={14} /></button>
         ) : (
-          <button className="iv-send" onClick={p.onSend} disabled={!p.canSend} title="Kirim (Enter)"><I n="send" s={18} w={2.4} /></button>
+          <button className="iv-send" onClick={held.trySend} disabled={!p.canSend && !p.attachBusy} title={held.waiting ? 'Terkirim setelah lampiran selesai diproses' : 'Kirim (Enter)'}>
+            {held.waiting ? <span className="iv-spin" /> : <I n="send" s={18} w={2.4} />}
+          </button>
         )}
       </div>
     </div>

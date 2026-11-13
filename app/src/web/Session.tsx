@@ -9,86 +9,36 @@ import Markdown from './Markdown'
 import RequestCard from './RequestCard'
 import SessionTools from './SessionTools'
 import { browserActive } from '../lib/tools'
+import AgentChip from './AgentChip'
+import { Message } from './Message'
 import { BrowserBadge, CompactBar, ShellBadge } from './SessionBadges'
 import ToolBlock from './ToolBlock'
-import { createPortal } from 'react-dom'
-import { Dialog, Drawer, I, copyText, setUI, useUI } from './ui'
+import { Dialog, I, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
+import { useDraftText } from './useDraft'
 
 const EMPTY: ChatItem[] = []
 
-function UserImages({ sessionId, uuid, count }: { sessionId: string; uuid: string; count: number }) {
-  const c = useClient()
-  const [urls, setUrls] = useState<string[] | null>(null)
-  const [big, setBig] = useState<string | null>(null)
-  useEffect(() => {
-    let dead = false
-    c.userImages(sessionId, uuid).then(u => !dead && setUrls(u), () => !dead && setUrls([]))
-    return () => {
-      dead = true
-    }
-  }, [c, sessionId, uuid])
-  if (urls && !urls.length) return <small>{count} gambar</small>
-  return (
-    <>
-      <div className="iv-thumbs">
-        {(urls ?? Array.from({ length: count }, () => '')).map((u, i) => u
-          ? <button key={i} className="iv-thumb" onClick={() => setBig(u)} title="Lihat gambar"><img src={u} alt={`Gambar ${i + 1}`} /></button>
-          : <span key={i} className="iv-thumb"><span className="iv-spin" /></span>)}
-      </div>
-      {big ? createPortal(<span onClick={e => e.stopPropagation()}><Drawer title="Gambar" sub={`${count} gambar di pesan ini`} onClose={() => setBig(null)} wide><img className="iv-file-img" src={big} alt="Gambar" /></Drawer></span>, document.body) : null}
-    </>
-  )
-}
-
-function Message({ item, sessionId }: { item: ChatItem; sessionId: string }) {
-  const [done, setDone] = useState(false)
-  switch (item.k) {
-    case 'user':
-      return (
-        <div className="iv-msg user">
-          <div className="iv-user">
-            {item.text}
-            {item.images ? <UserImages sessionId={sessionId} uuid={item.id} count={item.images} /> : null}
-          </div>
-        </div>
-      )
-    case 'assistant':
-      return (
-        <div className="iv-msg">
-          <button
-            className="iv-copy"
-            title="Salin jawaban"
-            onClick={() => {
-              copyText(item.text)
-              setDone(true)
-              setTimeout(() => setDone(false), 1500)
-            }}
-          >
-            <I n={done ? 'check' : 'copy'} s={15} />
-          </button>
-          <Markdown text={item.text} />
-        </div>
-      )
-    case 'thinking':
-      return (
-        <details className="iv-think">
-          <summary>Berpikir… {item.text.replace(/\s+/g, ' ').slice(0, 90)}</summary>
-          <div>{item.text}</div>
-        </details>
-      )
-    case 'system':
-      return <div className="iv-sys">{item.text}</div>
-    default:
-      return null
+// rentang teks pertama yang memuat `q` (tanpa membedakan huruf besar/kecil) di dalam elemen
+function findText(root: Element, q: string): Range | null {
+  const needle = q.toLowerCase()
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const i = (n.textContent ?? '').toLowerCase().indexOf(needle)
+    if (i < 0) continue
+    const r = document.createRange()
+    r.setStart(n, i)
+    r.setEnd(n, i + needle.length)
+    return r
   }
+  return null
 }
 
 export default function SessionView({ id }: { id: string }) {
   const c = useClient()
   const ui = useUI()
-  const [text, setText] = useState('')
-  const att = useAttach()
+  const [text, setText] = useDraftText(id)
+  const att = useAttach(id)
   const { drag, bind } = useDrop(att.add)
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -103,6 +53,36 @@ export default function SessionView({ id }: { id: string }) {
   const busy = status === 'running' || status === 'starting' || status === 'waiting'
   const items = chat?.items ?? EMPTY
   const { nodes, results } = useMemo(() => groupItems(items), [items])
+
+  // lompatan dari pencarian lanjutan: setelah riwayat dari pesan itu termuat, gulir ke sana dan sorot sebentar
+  useEffect(() => {
+    const jump = c.takeJump(id)
+    if (!jump) return
+    const uuid = jump.target.split('-').slice(0, 5).join('-')
+    const el = document.querySelector(`[data-ids~="${CSS.escape(jump.target)}"]`) ?? document.querySelector(`[data-ids*="${CSS.escape(uuid)}"]`)
+    if (!el) return
+    // berhenti menempel di bawah; tanda "ke pesan terbaru" ikut diperbarui oleh onScroll setelah menggulir
+    stick.current = false
+    // pesan bisa sangat panjang: tuju kata yang dicari di dalamnya dan pilih kata itu, bukan sekadar tengah pesannya
+    const range = jump.q ? findText(el, jump.q) : null
+    if (range) {
+      const box = range.getBoundingClientRect()
+      const sc = scroller.current
+      if (sc) sc.scrollTop += box.top - sc.getBoundingClientRect().top - sc.clientHeight / 2
+      const sel = window.getSelection()
+      sel?.removeAllRanges()
+      sel?.addRange(range)
+    } else {
+      el.scrollIntoView({ block: el.getBoundingClientRect().height > (scroller.current?.clientHeight ?? 0) ? 'start' : 'center' })
+    }
+    el.classList.add('iv-jump-hl')
+    setTimeout(() => el.classList.remove('iv-jump-hl'), 2600)
+  }, [c, id, items])
+
+  // daftar sub-agent dari disk, supaya sesi yang tidak berjalan (atau baru direstart) tetap menampilkan riwayat sub-agent
+  useEffect(() => {
+    c.requestAgents(id)
+  }, [c, id, status])
 
   // pasang langganan sesi ini; dipanggil ulang kalau pindah sesi (komponen diberi key=id)
   useLayoutEffect(() => {
@@ -164,8 +144,8 @@ export default function SessionView({ id }: { id: string }) {
           <div className="iv-stream">
             {chat?.loading ? <div className="iv-top-note"><span className="iv-spin" style={{ display: 'inline-block' }} /> Memuat riwayat…</div> : chat?.loaded && chat.before === null ? <div className="iv-top-note">Awal sesi</div> : null}
             {nodes.map((n, i) => n.kind === 'tools'
-              ? <ToolBlock key={n.tools[0].id} tools={n.tools} results={results} running={busy} sessionId={id} />
-              : <Message key={n.item.id + i} item={n.item} sessionId={id} />)}
+              ? <div key={n.tools[0].id} data-ids={n.tools.map(t => t.id).join(' ')}><ToolBlock tools={n.tools} results={results} running={busy} sessionId={id} /></div>
+              : <div key={n.item.id + i} data-ids={n.item.id}><Message item={n.item} sessionId={id} /></div>)}
             {chat?.streaming ? <div className="iv-msg"><Markdown text={chat.streaming} /></div>
               : busy && !run?.pending.length ? <div className="iv-working"><span className="iv-dots"><span /><span /><span /></span> Claude bekerja…</div> : null}
             {(run?.pending ?? []).map(p => <RequestCard key={p.id} req={p} onAnswer={a => c.answer(a)} />)}
@@ -197,6 +177,7 @@ export default function SessionView({ id }: { id: string }) {
             extra={
               <>
                 {status !== 'closed' && browserActive(items) ? <BrowserBadge sessionId={id} /> : null}
+                <AgentChip sessionId={id} agents={c.sessionAgents(id)} />
                 <ShellBadge shells={run?.shells ?? []} />
                 <SessionTools id={id} />
               </>

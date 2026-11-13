@@ -1,8 +1,10 @@
 import { type ReactNode, createContext, useContext, useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Linking, type StyleProp, StyleSheet, Text, type TextStyle } from 'react-native'
+import { ActivityIndicator, Dimensions, Image, Linking, Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from 'react-native'
+import { WebView } from 'react-native-webview'
 import { useClient } from '../lib/client'
-import { isPdf, splitPaths } from '../lib/filepaths'
+import { isOffice, isPdf, splitPaths } from '../lib/filepaths'
 import { C } from '../lib/theme'
+import ImageZoom from './ImageZoom'
 import Sheet, { Group, Row } from './Sheet'
 
 // Satu pratinjau berkas per layar sesi: komponen mana pun memanggil open(path) lewat konteks.
@@ -20,8 +22,40 @@ export function FileViewerProvider({ cwd, children }: { cwd?: string; children: 
 }
 
 function FileSheet({ path, cwd, onClose }: { path: string; cwd?: string; onClose: () => void }) {
+  return isOffice(path) ? <DocSheet path={path} cwd={cwd} onClose={onClose} /> : <MediaSheet path={path} cwd={cwd} onClose={onClose} />
+}
+
+// docx, pptx, xlsx: penampil /viewer.html di Bima dibuka di WebView dalam sheet, berkas dibaca ulang setiap dibuka.
+// Tautan di dalam dokumen dibuka di browser HP, bukan di sheet.
+function DocSheet({ path, cwd, onClose }: { path: string; cwd?: string; onClose: () => void }) {
+  const c = useClient()
+  const [url] = useState(() => c.viewerUrl(path, cwd))
+  const base = url.split('#')[0]
+  return (
+    <Sheet visible onClose={onClose} title={path.split('/').pop() ?? path} scroll={false}>
+      <Text style={s.path} selectable numberOfLines={2}>{path}</Text>
+      <View style={[s.doc, { height: Dimensions.get('window').height * 0.74 }]}>
+        <WebView
+          source={{ uri: url }}
+          style={{ backgroundColor: C.bg }}
+          setBuiltInZoomControls
+          setDisplayZoomControls={false}
+          onShouldStartLoadWithRequest={r => {
+            if (r.url.split('#')[0] === base || r.url.startsWith('blob:') || r.url.startsWith('data:') || r.url === 'about:blank') return true
+            void Linking.openURL(r.url)
+            return false
+          }}
+          onOpenWindow={e => void Linking.openURL(e.nativeEvent.targetUrl)}
+        />
+      </View>
+    </Sheet>
+  )
+}
+
+function MediaSheet({ path, cwd, onClose }: { path: string; cwd?: string; onClose: () => void }) {
   const c = useClient()
   const pdf = isPdf(path)
+  const [zoom, setZoom] = useState(false)
   const [img, setImg] = useState<{ uri: string; name: string } | null>(null)
   const [ratio, setRatio] = useState(1)
   const [err, setErr] = useState('')
@@ -48,21 +82,24 @@ function FileSheet({ path, cwd, onClose }: { path: string; cwd?: string; onClose
       ) : !img ? (
         <ActivityIndicator style={{ margin: 24 }} color={C.accent} />
       ) : (
-        <Image
-          source={{ uri: img.uri }}
-          style={[s.img, { aspectRatio: ratio }]}
-          resizeMode="contain"
-          onLoad={e => {
-            const { width, height } = e.nativeEvent.source
-            if (width && height) setRatio(width / height)
-          }}
-        />
+        <Pressable onPress={() => setZoom(true)}>
+          <Image
+            source={{ uri: img.uri }}
+            style={[s.img, { aspectRatio: ratio }]}
+            resizeMode="contain"
+            onLoad={e => {
+              const { width, height } = e.nativeEvent.source
+              if (width && height) setRatio(width / height)
+            }}
+          />
+        </Pressable>
       )}
+      <ImageZoom uri={zoom && img ? img.uri : null} onClose={() => setZoom(false)} />
     </Sheet>
   )
 }
 
-// teks polos dengan path gambar/PDF yang bisa diketuk (keluaran tool, perintah)
+// teks polos dengan path gambar/PDF/dokumen yang bisa diketuk (keluaran tool, perintah)
 export function LinkedText({ text, style }: { text: string; style?: StyleProp<TextStyle> }) {
   const open = useOpenFile()
   return (
@@ -77,6 +114,7 @@ export function LinkedText({ text, style }: { text: string; style?: StyleProp<Te
 const s = StyleSheet.create({
   path: { color: C.dim, fontSize: 13, marginBottom: 12 },
   img: { width: '100%', borderRadius: 14, backgroundColor: C.code },
+  doc: { borderRadius: 14, overflow: 'hidden', backgroundColor: C.bg },
   err: { color: C.err, fontSize: 15, lineHeight: 21, marginVertical: 12 },
   link: { color: C.link, textDecorationLine: 'underline' },
 })

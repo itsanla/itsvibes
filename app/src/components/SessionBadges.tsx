@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Animated, Easing, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import type { ShellTask } from '../../../shared/protocol'
+import type { AgentInfo, ShellTask } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { C, mono } from '../lib/theme'
+import AgentBadge from './AgentBadge'
 import Icon from './Icon'
 import Sheet from './Sheet'
 
 // Lencana di atas kolom pesan: browser yang sedang dipakai Claude dan shell latar belakang yang masih hidup.
-export default function SessionBadges({ sessionId, browser, shells }: { sessionId: string; browser: boolean; shells: ShellTask[] }) {
+export default function SessionBadges({ sessionId, browser, shells, agents }: { sessionId: string; browser: boolean; shells: ShellTask[]; agents: AgentInfo[] }) {
   const c = useClient()
   const [open, setOpen] = useState(false)
-  if (!browser && !shells.length) return null
+  // sub-agent yang sudah selesai saja tidak memunculkan baris badge (HP)
+  if (!browser && !shells.length && !agents.some(a => a.status === 'running')) return null
   return (
     <View style={s.row}>
       {browser ? (
@@ -20,6 +22,7 @@ export default function SessionBadges({ sessionId, browser, shells }: { sessionI
           <Text style={s.text}>Browser aktif</Text>
         </Pressable>
       ) : null}
+      <AgentBadge sessionId={sessionId} agents={agents} />
       {shells.length ? (
         <Pressable style={s.badge} onPress={() => setOpen(true)}>
           <View style={s.dot} />

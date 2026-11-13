@@ -1,14 +1,14 @@
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 // ---------- keadaan antarmuka desktop (disimpan di localStorage) ----------
 
-interface UIState { sidebarOpen: boolean; sidebarWidth: number; panelOpen: boolean; settings: boolean; shortcuts: boolean }
+interface UIState { sidebarOpen: boolean; sidebarWidth: number; panelOpen: boolean; settings: boolean; shortcuts: boolean; search: boolean }
 const KEY = 'itsvibes.ui'
-const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, panelOpen: false, settings: false, shortcuts: false }
+const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, panelOpen: false, settings: false, shortcuts: false, search: false }
 
 function load(): UIState {
   try {
-    return { ...defaults, ...JSON.parse(window.localStorage.getItem(KEY) ?? '{}'), settings: false, shortcuts: false, panelOpen: false }
+    return { ...defaults, ...JSON.parse(window.localStorage.getItem(KEY) ?? '{}'), settings: false, shortcuts: false, panelOpen: false, search: false }
   } catch {
     return defaults
   }
@@ -110,19 +110,39 @@ export function useOutside(ref: { current: HTMLElement | null }, onOutside: () =
 
 // menu mengambang yang menempel pada pemicunya; tertutup lewat klik di luar atau Esc
 export function Popover({ trigger, children, dir = 'up', right = false }: {
-  trigger: (open: boolean, toggle: () => void) => ReactNode
+  trigger: (open: boolean, toggle: (e?: { currentTarget?: EventTarget | null }) => void) => ReactNode
   children: (close: () => void) => ReactNode
   dir?: 'up' | 'down'
   right?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [box, setBox] = useState<CSSProperties>()
   const ref = useRef<HTMLDivElement>(null)
   const close = () => setOpen(false)
   useOutside(ref, close, open)
+  // dibuka dengan posisi tetap (fixed) dari kotak pemicunya, supaya tidak terpotong wadah yang bisa digeser (deret chip composer)
+  const toggle = (e?: { currentTarget?: EventTarget | null }) => {
+    const host = e?.currentTarget instanceof Element ? e.currentTarget.closest('.iv-pop-wrap') : null
+    if (!open && host) {
+      const r = host.getBoundingClientRect()
+      const x = right ? { left: 'auto', right: Math.max(8, window.innerWidth - r.right) } : { left: Math.max(8, Math.min(r.left, window.innerWidth - 388)), right: 'auto' }
+      setBox(dir === 'up' ? { position: 'fixed', top: 'auto', bottom: window.innerHeight - r.top + 8, ...x } : { position: 'fixed', bottom: 'auto', top: r.bottom + 8, ...x })
+    }
+    setOpen(o => !o)
+  }
+  // roda mouse atau geser yang memindahkan pemicu menutup menu, supaya tidak tertinggal di tempat lama
+  useEffect(() => {
+    if (!open) return
+    const onScroll = (e: Event) => {
+      if (!(e.target instanceof Node) || !ref.current?.contains(e.target)) setOpen(false)
+    }
+    window.addEventListener('scroll', onScroll, true)
+    return () => window.removeEventListener('scroll', onScroll, true)
+  }, [open])
   return (
     <div className="iv-pop-wrap" ref={ref}>
-      {trigger(open, () => setOpen(o => !o))}
-      {open ? <div className={`iv-pop ${dir}${right ? ' right' : ''}`}>{children(close)}</div> : null}
+      {trigger(open, toggle)}
+      {open ? <div className={`iv-pop ${dir}${right ? ' right' : ''}`} style={box}>{children(close)}</div> : null}
     </div>
   )
 }

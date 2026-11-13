@@ -10,7 +10,8 @@ import { GatewayError, gatewayCredentials, gatewaySources, importCredentials, st
 import { BrowserHost, type Viewer } from './browser.ts'
 import { APK_DIR, BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, VERSION, WEB_DIR } from './config.ts'
 import { Hub } from './runner.ts'
-import { findFile, history, userImages, isAutomated, listFiles, liveElsewhere, meta } from './sessions.ts'
+import { searchSessions } from './search.ts'
+import { diskAgentById, diskAgentItems, diskAgents, findFile, history, historyFrom, userImages, isAutomated, listFiles, liveElsewhere, meta } from './sessions.ts'
 import { PROTOCOL_VERSION } from '../../shared/protocol.ts'
 import type { BrowserClientMsg, ClientMessage, ServerMessage, SessionSummary } from '../../shared/protocol.ts'
 
@@ -71,6 +72,7 @@ function summaries(showAutomated: boolean): SessionSummary[] {
     const run = hub.runs.get(f.id)
     out.push({
       id: f.id, title: m.title || '(tanpa judul)', cwd: m.cwd, project: f.project, mtime: f.mtime, size: f.size,
+      lastAt: m.lastAt || f.mtime, tokens: run?.tokens || m.ctx || undefined, activeBytes: f.size - (m.compactAt ?? 0),
       status: run ? run.status : live.has(f.id) ? 'terminal' : 'closed', mode: run?.mode, automated,
       pending: run?.pending.size ?? 0,
     })
@@ -81,7 +83,7 @@ function summaries(showAutomated: boolean): SessionSummary[] {
   for (const run of hub.runs.values()) {
     if (!run.sessionId || seen.has(run.sessionId)) continue
     out.unshift({
-      id: run.sessionId, title: run.displayTitle, cwd: run.cwd, project: '', mtime: run.lastActivity, size: 0,
+      id: run.sessionId, title: run.displayTitle, cwd: run.cwd, project: '', mtime: run.lastActivity, size: 0, lastAt: run.lastActivity, tokens: run.tokens || undefined,
       status: run.status, mode: run.mode, automated: false, pending: run.pending.size,
     })
   }
@@ -123,7 +125,14 @@ async function body(req: http.IncomingMessage): Promise<any> {
   return raw ? JSON.parse(raw) : {}
 }
 
-const FILE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.pdf': 'application/pdf' }
+const FILE_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.pdf': 'application/pdf',
+  // dibaca oleh penampil /viewer.html (viewer/), bukan ditampilkan langsung oleh browser
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.xls': 'application/vnd.ms-excel',
+}
 const FILE_MAX = 40 * 1024 * 1024
 
 // Berkas dokumen (pdf, xlsx, docx, pptx, dll) disimpan di ~/uploads/<tanggal>-<acak>/ dan Claude membacanya lewat path
@@ -151,7 +160,7 @@ async function receiveUpload(req: http.IncomingMessage, url: URL, res: http.Serv
   return json(res, 200, { path: file, name, size })
 }
 
-// hanya gambar/PDF di folder yang diizinkan; path diselesaikan dulu (realpath) supaya ../ dan symlink tidak lolos
+// hanya gambar, PDF, dan dokumen Office di folder yang diizinkan; path diselesaikan dulu (realpath) supaya ../ dan symlink tidak lolos
 function sendFile(req: http.IncomingMessage, url: URL, res: http.ServerResponse) {
   const home = os.homedir()
   const roots = [home, '/Data_A/project', '/tmp'].flatMap(r => {
@@ -166,7 +175,7 @@ function sendFile(req: http.IncomingMessage, url: URL, res: http.ServerResponse)
   if (raw === '~' || raw.startsWith('~/')) raw = path.join(home, raw.slice(1))
   else if (!path.isAbsolute(raw)) raw = path.resolve(path.isAbsolute(cwd) ? cwd : home, raw)
   const type = FILE_TYPES[path.extname(raw).toLowerCase()]
-  if (!type) return json(res, 400, { error: 'Hanya png, jpg, jpeg, webp, dan pdf yang bisa dipratinjau' })
+  if (!type) return json(res, 400, { error: 'Hanya gambar (png, jpg, webp), pdf, docx, pptx, xlsx, dan xls yang bisa dipratinjau' })
   let real: string
   try {
     real = fs.realpathSync(raw)
@@ -204,6 +213,13 @@ const server = http.createServer(async (req, res) => {
         return json(res, 401, { error: 'Token tidak berlaku, pasangkan ulang perangkat' })
       }
       if (url.pathname === '/api/sessions') return json(res, 200, summaries(url.searchParams.get('automated') === '1'))
+      if (url.pathname === '/api/search') {
+        const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200)
+        if (q.length < 2) return json(res, 400, { error: 'Kata kunci minimal 2 huruf' })
+        const auto = url.searchParams.get('automated') === '1'
+        const files = listFiles().filter(f => auto || !isAutomated(f.id, meta(f)))
+        return json(res, 200, await searchSessions(q, files))
+      }
       if (url.pathname === '/api/upload') return receiveUpload(req, url, res)
       if (url.pathname === '/api/cwds') return json(res, 200, cwds())
       // jepretan kecil layar browser untuk kartu di halaman sesi
@@ -213,7 +229,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'content-length': jpeg.length })
         return res.end(jpeg)
       }
-      // berkas gambar/PDF yang disebut Claude, untuk pratinjau di drawer
+      // berkas gambar/PDF/dokumen Office yang disebut Claude, untuk pratinjau di drawer
       if (url.pathname === '/api/file') return sendFile(req, url, res)
       // perangkat yang sudah terpasang boleh membuat kode untuk perangkat lain (browser baru), tanpa SSH ke Bima
       if (url.pathname === '/api/pair-code' && req.method === 'POST') return json(res, 200, { code: createPairCode() })
@@ -239,6 +255,8 @@ const server = http.createServer(async (req, res) => {
       if (m) {
         const f = findFile(m[1])
         if (!f) return json(res, 404, { error: 'Sesi tidak ditemukan' })
+        const from = url.searchParams.get('from')
+        if (from) return json(res, 200, historyFrom(f, Number(from) || 0))
         const before = url.searchParams.get('before')
         const limit = Math.min(Number(url.searchParams.get('limit') ?? 120) || 120, 400)
         return json(res, 200, history(f, before ? Number(before) : undefined, limit))
@@ -427,7 +445,13 @@ async function onMessage(c: Conn, m: ClientMessage) {
       const last = m.lastSeq ?? 0
       const first = r.buffer.length ? (r.buffer[0] as { seq?: number }).seq ?? 1 : r.seq + 1
       if (last === -1) {
-        // aplikasi mengambil riwayat dari JSONL sendiri; cukup kirim status (dengan seq terakhir)
+        // aplikasi mengambil riwayat dari JSONL sendiri. Pesan pengguna yang baru dikirim (sesi baru) belum tentu sudah
+        // tertulis di JSONL, jadi dikirim ulang; aplikasi membuang yang sudah ada (id atau teks sama)
+        const since = Date.now() - 120_000
+        for (const b of r.buffer) {
+          const it = (b as { t?: string; item?: { k?: string; ts?: string } }).item
+          if ((b as { t?: string }).t === 'event' && it?.k === 'user' && Date.parse(it.ts ?? '') > since) sendTo(c, b)
+        }
       } else if (last > 0 && last < first - 1) sendTo(c, { t: 'resync', sessionId: m.sessionId })
       else for (const b of r.buffer) if (((b as { seq?: number }).seq ?? 0) > last) sendTo(c, b)
       return sendTo(c, r.statusMessage())
@@ -476,6 +500,18 @@ async function onMessage(c: Conn, m: ClientMessage) {
       const res = await hub.deleteSessions(m.ids.map(String))
       for (const x of conns) if (x.role === 'app') sendTo(x, { t: 'sessionsDeleted', ...res })
       return
+    }
+    case 'agent': {
+      const run = hub.runs.get(m.sessionId)
+      const d = run ? undefined : diskAgentById(String(m.sessionId), String(m.agentId))
+      const items = run ? run.agentItems(String(m.agentId)) : d ? diskAgentItems(d.files) : undefined
+      return sendTo(c, items ? { t: 'agent', sessionId: m.sessionId, agentId: m.agentId, items } : { t: 'error', sessionId: m.sessionId, message: 'Sub-agent itu sudah tidak ada di server' })
+    }
+    case 'agents': {
+      const run = hub.runs.get(m.sessionId)
+      const f = run ? undefined : findFile(String(m.sessionId))
+      const agents = run ? run.allAgents() : f ? diskAgents(f).map(d => d.info) : undefined
+      return sendTo(c, { t: 'agents', sessionId: m.sessionId, agents: agents ?? [] })
     }
     case 'rename': {
       const title = hub.rename(String(m.sessionId), String(m.title ?? ''))

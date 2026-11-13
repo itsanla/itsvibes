@@ -4,6 +4,7 @@ import { C } from '../lib/theme'
 // ikon garis 24x24 yang digambar sendiri (tanpa paket ikon tambahan)
 const PATHS: Record<string, string[]> = {
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
   back: ['M19 12H5', 'M11 6l-6 6 6 6'],
   chevronRight: ['M9 6l6 6-6 6'],
   chevronDown: ['M6 9l6 6 6-6'],
@@ -17,6 +18,7 @@ const PATHS: Record<string, string[]> = {
   pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
   globe: ['M3 12h18', 'M12 3c3 3.2 3 14.8 0 18', 'M12 3c-3 3.2-3 14.8 0 18'],
   file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
+  folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
   search: ['M20 20l-4.5-4.5'],
   agent: ['M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z'],
   tool: ['M14.5 5.5a4 4 0 0 0-5 5L4 16l4 4 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-3-3z'],

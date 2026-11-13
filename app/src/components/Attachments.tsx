@@ -1,16 +1,33 @@
 import { useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { client } from '../lib/client'
+import { draftAttachments, loadDraftAttachments, saveDraftAttachments } from '../lib/drafts'
 import { type Attachment, MAX_IMAGES, attachFile, pickDocs, pickImages } from '../lib/images'
 import { C } from '../lib/theme'
 import Icon from './Icon'
 import Sheet, { Group, Row } from './Sheet'
 
-export function useAttachments() {
-  const [items, setItems] = useState<Attachment[]>([])
+export function useAttachments(draftKey?: string) {
+  const [items, setItems] = useState<Attachment[]>(() => (draftKey ? draftAttachments(draftKey) : []))
   const [busy, setBusy] = useState(false)
   const [picker, setPicker] = useState(false)
+  const [restored, setRestored] = useState(!draftKey)
+  useEffect(() => {
+    if (!draftKey) return
+    let live = true
+    // bila belum ada di memori (aplikasi baru dibuka), ambil dari disk
+    const known = draftAttachments(draftKey).length > 0
+    void (known ? Promise.resolve([]) : loadDraftAttachments(draftKey)).then(saved => {
+      if (!live) return
+      if (saved.length) setItems(cur => [...saved, ...cur].slice(0, MAX_IMAGES))
+      setRestored(true)
+    })
+    return () => { live = false }
+  }, [draftKey])
+  useEffect(() => {
+    if (draftKey && restored) saveDraftAttachments(draftKey, items)
+  }, [draftKey, restored, items])
 
   const pick = (source: 'library' | 'camera' | 'file') => {
     setPicker(false)

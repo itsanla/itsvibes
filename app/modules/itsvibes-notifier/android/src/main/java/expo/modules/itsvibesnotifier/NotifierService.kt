@@ -26,11 +26,14 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 // Menjaga satu WebSocket ke itsvibes-server (role=notifier) tetap hidup di latar belakang dan
-// menampilkan notifikasi "selesai", "butuh izin", dan "error" walau aplikasi ditutup.
+// menampilkan satu jenis notifikasi saja, "selesai", walau aplikasi ditutup.
 class NotifierService : Service() {
   companion object {
     private const val PREFS = "itsvibes_notifier"
-    private const val CH_STATUS = "itsvibes_status"
+    private const val CH_STATUS_OLD = "itsvibes_status"
+    // Android mewajibkan foreground service punya notifikasi; channel-nya dibuat IMPORTANCE_NONE supaya tidak tampil di bilah
+    // notifikasi (layanan tetap hidup). Channel lama (MIN) tidak bisa diturunkan lewat kode, jadi diganti id baru.
+    private const val CH_STATUS = "itsvibes_status_hidden"
     private const val CH_EVENTS = "itsvibes_events"
     private const val STATUS_ID = 1
 
@@ -71,15 +74,16 @@ class NotifierService : Service() {
   override fun onCreate() {
     super.onCreate()
     val nm = getSystemService(NotificationManager::class.java)
+    nm.deleteNotificationChannel(CH_STATUS_OLD)
     nm.createNotificationChannel(
-      NotificationChannel(CH_STATUS, "Koneksi ke Bima", NotificationManager.IMPORTANCE_MIN).apply {
-        description = "Notifikasi tetap selama itsvibes siaga di latar belakang"
+      NotificationChannel(CH_STATUS, "Koneksi ke Bima (tersembunyi)", NotificationManager.IMPORTANCE_NONE).apply {
+        description = "Menjaga itsvibes siaga di latar belakang; sengaja tidak ditampilkan"
         setShowBadge(false)
       },
     )
     nm.createNotificationChannel(
       NotificationChannel(CH_EVENTS, "Kabar sesi Claude", NotificationManager.IMPORTANCE_HIGH).apply {
-        description = "Tugas selesai, Claude butuh izin atau jawaban, dan error"
+        description = "Hanya saat Claude selesai mengerjakan tugas"
       },
     )
   }
@@ -218,6 +222,8 @@ class NotifierService : Service() {
   }
 
   private fun showEvent(m: JSONObject) {
+    // hanya "selesai"; izin, pertanyaan, dan error tidak dinotifikasikan supaya tiap notifikasi itsvibes berarti tugas selesai
+    if (m.optString("kind") != "done") return
     val sessionId = m.optString("sessionId")
     val title = m.optString("title", "itsvibes")
     val body = m.optString("body", "")

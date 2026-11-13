@@ -8,14 +8,15 @@ import Composer from './Composer'
 import SessionTools from './SessionTools'
 import { I, Popover, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
+import { useDraftText } from './useDraft'
 
 // Layar awal dan "Sesi baru": kolom ketik besar di tengah, folder kerja bawaan ~ (home Bima) bisa diganti
 export default function Welcome() {
   const c = useClient()
   const ui = useUI()
-  const att = useAttach()
+  const att = useAttach('new')
   const { drag, bind } = useDrop(att.add)
-  const [text, setText] = useState('')
+  const [text, setText] = useDraftText('new')
   const [model, setModel] = useState<string>()
   const [effort, setEffort] = useState<EffortLevel>()
   const [cwd, setCwd] = useState<string>()
@@ -32,6 +33,8 @@ export default function Welcome() {
     setBusy(true)
     try {
       const id = await c.send(text.trim(), { images: att.items, model: model === 'default' ? undefined : model, effort, cwd })
+      setText('')
+      att.clear()
       router.push(`/session/${id}`)
     } catch (e) {
       c.showToast(e instanceof Error ? e.message : String(e))
@@ -46,9 +49,9 @@ export default function Welcome() {
         <button
           className="iv-chip"
           title="Folder kerja"
-          onClick={() => {
+          onClick={e => {
             if (!open) c.cwds().then(setDirs, () => undefined)
-            toggle()
+            toggle(e)
           }}
         >
           <I n="folder" s={15} /><span>{cwd ? shortPath(cwd) : '~'}</span><I n="chevronDown" s={14} />

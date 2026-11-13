@@ -1,12 +1,19 @@
-const EXT = 'png|jpe?g|webp|pdf'
+const EXT = 'png|jpe?g|webp|pdf|docx|pptx|xlsx|xls'
 // path absolut (/..., ~/...) atau relatif (a/b.png); tidak menangkap bagian dari URL
-export const PATH_SRC = `(?:(?:~|\\.{1,2})?\\/[\\w.\\-@+/]*|[\\w.\\-@+]+(?:\\/[\\w.\\-@+]+)*)\\.(?:${EXT})(?![\\w/])`
+const pathSrc = (ch: string) => `(?:(?:~|\\.{1,2})?\\/[${ch}/]*|[${ch}]+(?:\\/[${ch}]+)*)\\.(?:${EXT})(?![\\w/])`
+export const PATH_SRC = pathSrc('\\w.\\-@+')
 export const NOT_AFTER = '(?<![\\w:/.~@+-])'
 const FIND = new RegExp(`${NOT_AFTER}${PATH_SRC}`, 'gi')
 const WHOLE = new RegExp(`^${PATH_SRC}$`, 'i')
 
 export const isFilePath = (s: string) => WHOLE.test(s) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(s)
+// di dalam kode inline batasnya jelas, jadi path absolut boleh berspasi (`~/uploads/User Guide.docx`);
+// path relatif berspasi tidak, supaya perintah seperti `npm run a.docx` tidak ikut jadi tautan
+const SPACED = new RegExp(`^(?:~|\\.{1,2})?\\/(?! )${pathSrc('\\w.\\-@+ ')}$`, 'i')
+export const isCodePath = (s: string) => isFilePath(s) || SPACED.test(s)
 export const isPdf = (s: string) => /\.pdf$/i.test(s)
+// dokumen Office: ditampilkan lewat penampil /viewer.html (folder viewer/)
+export const isOffice = (s: string) => /\.(docx|pptx|xlsx|xls)$/i.test(s)
 
 export type PathPart = string | { path: string }
 
@@ -31,7 +38,7 @@ export function linkifyMarkdown(md: string): string {
       if (i % 2 === 1) return seg
       return seg.replace(SCAN, (all, link: string | undefined, href: string | undefined, _code, inner: string | undefined, plain: string | undefined) => {
         if (link) return href && isFilePath(href) ? link.replace(`(${href})`, `(ivfile:${href})`) : link
-        if (inner !== undefined) return isFilePath(inner) ? `[${inner}](ivfile:${inner})` : all
+        if (inner !== undefined) return isCodePath(inner) ? `[${inner}](<ivfile:${inner}>)` : all
         return plain ? `[${plain}](ivfile:${plain})` : all
       })
     })

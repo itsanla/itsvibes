@@ -4,14 +4,27 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, Text, TextInpu
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { SessionSummary } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import { useWide } from '../lib/layout'
-import { STATUS, shortPath, timeAgo } from '../lib/format'
+import { drawer } from '../lib/drawer'
+import { STATUS, sessionSub } from '../lib/format'
 import { C } from '../lib/theme'
 import Icon from './Icon'
 import Sheet, { Group, Row as SheetRow } from './Sheet'
 
 // sesi yang sedang bekerja atau terbuka di terminal tidak bisa dipilih untuk dihapus
 const locked = (s: SessionSummary) => s.pending > 0 || s.status === 'running' || s.status === 'starting' || s.status === 'waiting' || s.status === 'terminal'
+function bucket(ms: number): string {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const day = 86_400_000
+  if (ms >= today.getTime()) return 'Hari ini'
+  if (ms >= today.getTime() - day) return 'Kemarin'
+  if (ms >= today.getTime() - 7 * day) return '7 hari terakhir'
+  if (ms >= today.getTime() - 30 * day) return '30 hari terakhir'
+  return 'Lebih lama'
+}
+// judul grup seperti di sidebar web: "Perlu jawaban", "Berjalan", lalu per tanggal
+const groupOf = (s: SessionSummary) => (s.pending > 0 || s.status === 'waiting' ? 'Perlu jawaban' : s.status === 'running' || s.status === 'starting' ? 'Berjalan' : bucket(s.lastAt ?? s.mtime))
+type Entry = { head: string } | SessionSummary
 const rank = (s: SessionSummary) => (s.pending > 0 || s.status === 'waiting' ? 0 : s.status === 'running' || s.status === 'starting' ? 1 : 2)
 
 // Daftar semua sesi dengan pencarian. Dipakai sebagai layar utama di HP dan sebagai sidebar di browser lebar.
@@ -25,8 +38,20 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
     const needle = q.trim().toLowerCase()
     return c.sessions
       .filter(s => !needle || s.title.toLowerCase().includes(needle) || s.cwd.toLowerCase().includes(needle))
-      .sort((a, b) => rank(a) - rank(b) || b.mtime - a.mtime)
+      .sort((a, b) => rank(a) - rank(b) || (b.lastAt ?? b.mtime) - (a.lastAt ?? a.mtime))
   }, [c.sessions, q])
+
+  const rows = useMemo(() => {
+    const out: Entry[] = []
+    let last = ''
+    for (const x of list) {
+      const g = groupOf(x)
+      if (g !== last) out.push({ head: g })
+      last = g
+      out.push(x)
+    }
+    return out
+  }, [list])
 
   const toggle = (id: string) => {
     const next = new Set(picked)
@@ -45,6 +70,10 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
         </Pressable>
       ) : null}
       <TextInput style={s.search} placeholder="Cari sesi atau folder" placeholderTextColor={C.faint} value={q} onChangeText={setQ} />
+      <Pressable style={s.adv} hitSlop={6} onPress={() => { drawer.close(); router.push('/search') }}>
+        <Icon name="search" size={14} color={C.dim} />
+        <Text style={s.advText}>Pencarian lanjutan di isi sesi</Text>
+      </Pressable>
       {picked ? (
         <View style={s.bulk}>
           <Text style={s.bulkCount}>{picked.size} dipilih</Text>
@@ -54,11 +83,11 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
         </View>
       ) : null}
       <FlatList
-        data={list}
-        keyExtractor={x => x.id}
+        data={rows}
+        keyExtractor={x => ('head' in x ? `h:${x.head}` : x.id)}
         refreshControl={<RefreshControl refreshing={c.sessionsLoading} onRefresh={() => c.refreshSessions()} tintColor={C.accent} colors={[C.accent]} />}
         contentContainerStyle={{ paddingBottom: insets.bottom + (fab ? 96 : 16) }}
-        renderItem={({ item }) => (
+        renderItem={({ item }) => 'head' in item ? <Text style={s.group}>{item.head}</Text> : (
           <Row
             s={item}
             active={item.id === activeId}
@@ -103,14 +132,16 @@ function Row({ s: x, active, picked, onToggle, onLong }: {
   s: SessionSummary; active: boolean; picked?: boolean; onToggle: () => void; onLong: () => void
 }) {
   const st = STATUS[x.status]
-  // browser lebar: satu percakapan di panel kanan; layar yang ditumpuk akan tetap terpasang di latar
-  const wide = useWide()
   return (
     <Pressable
       style={({ pressed }) => [s.row, active && s.rowActive, pressed && { backgroundColor: C.panel }, picked !== undefined && locked(x) && { opacity: 0.45 }]}
       disabled={picked !== undefined && locked(x)}
       onLongPress={onLong}
-      onPress={() => (picked !== undefined ? onToggle() : wide ? router.replace(`/session/${x.id}`) : router.push(`/session/${x.id}`))}
+      onPress={() => {
+        if (picked !== undefined) return onToggle()
+        drawer.close()
+        router.replace(`/session/${x.id}`)
+      }}
     >
       {picked !== undefined ? (
         <View style={[s.check, picked && s.checkOn]}>{picked ? <Icon name="check" size={15} color={C.bg} strokeWidth={3} /> : null}</View>
@@ -118,7 +149,7 @@ function Row({ s: x, active, picked, onToggle, onLong }: {
       <View style={{ flex: 1 }}>
         <Text style={s.rowTitle} numberOfLines={1}>{x.title}</Text>
         <Text style={s.rowSub} numberOfLines={1}>
-          {shortPath(x.cwd) || x.project} · {timeAgo(x.mtime)}{x.automated ? ' · otomatis' : ''}
+          {sessionSub(x)}
         </Text>
       </View>
       {x.pending > 0 ? (
@@ -138,6 +169,9 @@ const s = StyleSheet.create({
   checkOn: { backgroundColor: C.accent, borderColor: C.accent },
   confirm: { color: C.dim, fontSize: 14, lineHeight: 20, marginBottom: 14, marginHorizontal: 6 },
   danger: { color: C.err, fontSize: 17 },
+  group: { color: C.faint, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
+  adv: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginHorizontal: 16, marginTop: -2, marginBottom: 8, paddingVertical: 4 },
+  advText: { color: C.dim, fontSize: 13 },
   banner: { backgroundColor: '#3a1f1f', padding: 12 },
   bannerText: { color: C.err },
   search: { color: C.text, backgroundColor: C.panel, margin: 10, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
