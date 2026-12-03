@@ -11,6 +11,12 @@ import type { CredGroup, CredReveal } from '../../shared/protocol.ts'
 export const CRED_FILE = path.join(CONFIG_DIR, 'creds.json')
 // hash password halaman Cred (scrypt); password aslinya tidak pernah disimpan
 export const LOCK_FILE = path.join(CONFIG_DIR, 'cred-lock.json')
+// koneksi Google (OAuth2) sengaja di luar berkas grup: variabel sistem yang tidak ikut `itsvibes cred list/run` (lihat googleoauth.ts)
+export const GOOGLE_ENV = path.join(CONFIG_DIR, 'google.env')
+
+// jenis tiap grup (PAT, MCP, OAuth, SSH, TOTP, ...) dan waktu terakhir diubah; bukan rahasia, jadi di berkas terpisah
+const META_FILE = path.join(CONFIG_DIR, 'cred-meta.json')
+export const DEFAULT_TYPE = 'Lainnya'
 
 export class CredError extends Error {
   status: number
@@ -51,16 +57,55 @@ function write(all: Store) {
   fs.renameSync(tmp, CRED_FILE)
 }
 
-// daftar untuk UI dan agen: nama grup dan variabel saja, tidak pernah nilainya
+type Meta = Record<string, { type: string; updated: string }>
+
+function readMeta(): Meta {
+  try {
+    const d = JSON.parse(fs.readFileSync(META_FILE, 'utf8')) as Meta
+    return d && typeof d === 'object' ? d : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeMeta(m: Meta) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true })
+  fs.writeFileSync(`${META_FILE}.tmp`, JSON.stringify(m, null, 2), { mode: 0o600 })
+  fs.renameSync(`${META_FILE}.tmp`, META_FILE)
+}
+
+// nama jenis jadi nama folder di sidebar dan nama sheet di spreadsheet: dipangkas, tanpa karakter yang ditolak Google Sheets
+const normType = (t: unknown) => (typeof t === 'string' ? t.replace(/[[\]*?:/\\']/g, '').trim().slice(0, 24) : '') || DEFAULT_TYPE
+
+// sinkronisasi otomatis (credsync.ts) mendaftar di sini, supaya modul ini tidak bergantung padanya
+let changed: (() => void) | null = null
+export const onCredChange = (fn: () => void) => { changed = fn }
+
+// daftar untuk UI dan agen: nama grup, jenis, dan variabel saja, tidak pernah nilainya
 export function listCreds(): CredGroup[] {
+  const meta = readMeta()
   return Object.entries(read())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, f]) => ({ name, fields: Object.keys(f).map(key => ({ key, variable: varName(name, key) })) }))
+    .map(([name, f]) => ({ name, type: meta[name]?.type ?? DEFAULT_TYPE, fields: Object.keys(f).map(key => ({ key, variable: varName(name, key) })) }))
+}
+
+// isi lengkap untuk spreadsheet (pilihan pemilik: nilai ikut ditulis); hanya dipakai sinkronisasi di server
+export function credsForSync(): { name: string; type: string; updated: string; fields: { key: string; variable: string; value: string }[] }[] {
+  const meta = readMeta()
+  return Object.entries(read())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, f]) => ({
+      name,
+      type: meta[name]?.type ?? DEFAULT_TYPE,
+      updated: meta[name]?.updated ?? '',
+      fields: Object.entries(f).map(([key, value]) => ({ key, variable: varName(name, key), value })),
+    }))
 }
 
 // isi satu grup. Nilai kosong pada kunci yang sudah ada berarti "tetap seperti tersimpan"; kunci yang tidak dikirim dihapus
-export function saveCred(name: string, fields: { key: string; value?: string }[]): CredGroup[] {
+export function saveCred(name: string, fields: { key: string; value?: string }[], type?: unknown): CredGroup[] {
   if (!NAME.test(name)) throw new CredError('Nama grup hanya huruf kecil, angka, - dan _ (maksimal 32 karakter, diawali huruf atau angka)')
+  if (name === 'google') throw new CredError('Nama google dipakai koneksi Google. Pilih nama lain')
   const all = read()
   const old = all[name] ?? {}
   const next: Record<string, string> = {}
@@ -76,20 +121,21 @@ export function saveCred(name: string, fields: { key: string; value?: string }[]
   if (!Object.keys(next).length) throw new CredError('Isi minimal satu kunci')
   all[name] = next
   write(all)
+  const meta = readMeta()
+  meta[name] = { type: type === undefined ? (meta[name]?.type ?? DEFAULT_TYPE) : normType(type), updated: new Date().toISOString() }
+  writeMeta(meta)
+  changed?.()
   return listCreds()
 }
 
-// untuk modul lain di server (setup OAuth Google): baca satu grup, atau ubah sebagian kuncinya tanpa menyentuh yang lain
-export const readGroup = (name: string): Record<string, string> | undefined => read()[name]
-
-export function mergeCred(name: string, set: Record<string, string>, drop: string[] = []) {
-  if (!NAME.test(name)) throw new CredError('Nama grup hanya huruf kecil, angka, - dan _ (maksimal 32 karakter, diawali huruf atau angka)')
+// untuk migrasi koneksi Google lama (dulu grup kredensial biasa): ambil satu grup sekaligus menghapusnya
+export function takeGroup(name: string): Record<string, string> | undefined {
   const all = read()
-  const next = { ...(all[name] ?? {}) }
-  for (const k of drop) delete next[k]
-  Object.assign(next, set)
-  all[name] = next
+  const g = all[name]
+  if (!g) return undefined
+  delete all[name]
   write(all)
+  return g
 }
 
 export function deleteCred(name: string): CredGroup[] {
@@ -97,13 +143,17 @@ export function deleteCred(name: string): CredGroup[] {
   if (!(name in all)) throw new CredError('Grup tidak ada', 404)
   delete all[name]
   write(all)
+  const meta = readMeta()
+  delete meta[name]
+  writeMeta(meta)
+  changed?.()
   return listCreds()
 }
 
 export function credsApi(method: string, name: string, input: Record<string, unknown>): [number, unknown] {
   try {
     if (!name) return method === 'GET' ? [200, listCreds()] : [405, { error: 'Gunakan GET' }]
-    if (method === 'PUT') return [200, saveCred(name, Array.isArray(input.fields) ? (input.fields as { key: string; value?: string }[]) : [])]
+    if (method === 'PUT') return [200, saveCred(name, Array.isArray(input.fields) ? (input.fields as { key: string; value?: string }[]) : [], input.type)]
     if (method === 'DELETE') return [200, deleteCred(name)]
     return [405, { error: 'Gunakan PUT atau DELETE' }]
   } catch (e) {
@@ -198,14 +248,14 @@ export function scrub(text: string, env: Record<string, string>): string {
 }
 
 // Penjaga di runner: tolak alat agen yang membaca berkas kredensial langsung. Berlaku juga di mode bypass karena lewat hook.
-const CRED_NAMES = /creds\.json|cred-lock\.json/
+const CRED_NAMES = /creds\.json|cred-lock\.json|google\.env/
 export function touchesCredFile(tool: string, input: Record<string, unknown>): boolean {
   if (tool === 'Bash' || tool === 'PowerShell') return CRED_NAMES.test(String(input.command ?? ''))
   const target = [input.file_path, input.path, input.notebook_path].find((p): p is string => typeof p === 'string')
   if (!target) return CRED_NAMES.test(String(input.pattern ?? ''))
   const abs = path.resolve(target)
   // berkasnya sendiri (kredensial atau hash password), atau folder induknya (Grep/Glob menyapu isinya)
-  return [CRED_FILE, LOCK_FILE].some(f => abs === f || f.startsWith(abs + path.sep))
+  return [CRED_FILE, LOCK_FILE, GOOGLE_ENV].some(f => abs === f || f.startsWith(abs + path.sep))
 }
 
 export const CRED_PROMPT = `Kredensial (URL, user, password, token) tersimpan di server dan SENGAJA tidak boleh kamu baca. Jangan membuka berkas kredensial, jangan meminta pengguna menempelkannya, jangan mencetak isi variabelnya.

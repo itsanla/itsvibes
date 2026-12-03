@@ -492,5 +492,14 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-cred-reveal-form { flex-direction: column; gap: 8px; padding: 12px; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); }
 .iv-cred-use { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .iv-cred-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.iv-cred-sync-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.iv-cred-sync-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.iv-cred-picker { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.iv-cred-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12.5px; }
+.iv-cred-crumb { padding: 2px 5px; border-radius: 6px; color: var(--link); font-weight: 600; } .iv-cred-crumb:disabled { color: var(--text); }
+.iv-cred-crumb:not(:disabled):hover { background: var(--hover); }
+.iv-cred-crumb-sep { color: var(--faint); }
+.iv-cred-picker-list { max-height: 260px; overflow-y: auto; }
+.iv-cred-folder { margin-top: 6px; }
 .iv-cred-code { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--code); color: var(--dim); font-family: var(--mono); font-size: 12px; overflow-x: auto; }
 `

@@ -43,9 +43,13 @@ export function useCreds(c: typeof client): State {
 // sama dengan varName di server/src/creds.ts: nama variabel yang dipakai agen
 export const varName = (group: string, key: string) => `${group}_${key}`.toUpperCase().replace(/-/g, '_')
 
+// jenis bawaan (folder di sidebar, sheet di spreadsheet); jenis lain boleh diketik sendiri
+export const DEFAULT_TYPE = 'Lainnya'
+export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', DEFAULT_TYPE]
+
 // isian awal untuk grup baru
-export const PRESETS: { label: string; name: string; keys: string[] }[] = [
-  { label: 'Odoo', name: 'odoo', keys: ['URL', 'DB', 'USER', 'PASSWORD'] },
-  { label: 'Email', name: 'email', keys: ['HOST', 'USER', 'PASSWORD'] },
-  { label: 'API token', name: 'api', keys: ['URL', 'TOKEN'] },
+export const PRESETS: { label: string; name: string; type: string; keys: string[] }[] = [
+  { label: 'Odoo', name: 'odoo', type: DEFAULT_TYPE, keys: ['URL', 'DB', 'USER', 'PASSWORD'] },
+  { label: 'Email', name: 'email', type: DEFAULT_TYPE, keys: ['HOST', 'USER', 'PASSWORD'] },
+  { label: 'API token', name: 'api', type: 'PAT', keys: ['URL', 'TOKEN'] },
 ]

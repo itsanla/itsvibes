@@ -2,8 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import GoogleConnect from './GoogleConnect'
-import { PRESETS, setCreds, setRevealed, useCreds, varName } from './creds'
+import CredSettings from './CredSettings'
+import { DEFAULT_TYPE, PRESETS, TYPES, setCreds, setRevealed, useCreds, varName } from './creds'
 import { I, copyText, setUI, useUI } from './ui'
 
 // Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
@@ -17,10 +17,12 @@ export default function CredView() {
   const c = useClient()
   const ui = useUI()
   const { list } = useCreds(c)
-  const { g } = useLocalSearchParams<{ g?: string; new?: string }>()
+  const { g, settings } = useLocalSearchParams<{ g?: string; new?: string; settings?: string }>()
   const group = g ? list?.find(x => x.name === g) : undefined
   // nilai yang dibuka ditutup lagi begitu halaman Cred ditinggalkan
   useEffect(() => () => setRevealed(null), [])
+  // menu Settings (koneksi Google + spreadsheet); ?g=google = alamat lama halaman koneksi Google
+  if (settings || g === 'google') return <CredSettings />
   return (
     <div className="iv-col">
       <div className="iv-head">
@@ -32,7 +34,6 @@ export default function CredView() {
         {g && !list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
         {g && list && !group ? <div className="iv-fv-note err">Grup &quot;{g}&quot; tidak ditemukan.</div> : null}
         {group ? <RevealBar /> : null}
-        {!g || g.startsWith('google') ? <GoogleConnect key={`google:${g ?? 'baru'}`} group={g} /> : null}
         {!g || group ? <CredForm key={g ?? 'baru'} group={group} /> : null}
       </div>
     </div>
@@ -111,9 +112,10 @@ function RevealBar() {
 // formulir satu grup; dibuat ulang (key) tiap pindah grup supaya isian grup lain tidak terbawa
 function CredForm({ group }: { group?: CredGroup }) {
   const c = useClient()
-  const { revealed } = useCreds(c)
+  const { revealed, list } = useCreds(c)
   // tanpa Tampilkan, nilai tersimpan tidak sampai ke sini: baris lama hanya penanda "sudah terisi"
   const [name, setName] = useState(group?.name ?? '')
+  const [type, setType] = useState(group?.type ?? DEFAULT_TYPE)
   const [rows, setRows] = useState<Row[]>(() => (group ? group.fields.map(f => ({ key: f.key, value: '', had: true })) : [{ key: '', value: '', had: false }]))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -122,6 +124,7 @@ function CredForm({ group }: { group?: CredGroup }) {
 
   const preset = (p: (typeof PRESETS)[number]) => {
     setName(n => n || p.name)
+    setType(p.type)
     setRows(p.keys.map(key => ({ key, value: '', had: false })))
   }
   const setRow = (i: number, patch: Partial<Row>) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -132,7 +135,7 @@ function CredForm({ group }: { group?: CredGroup }) {
   const save = () => {
     setBusy(true)
     setErr('')
-    c.saveCred(clean, used.map(r => ({ key: r.key.trim(), value: r.value }))).then(
+    c.saveCred(clean, used.map(r => ({ key: r.key.trim(), value: r.value })), type.trim() || DEFAULT_TYPE).then(
       l => {
         setCreds(l)
         setBusy(false)
@@ -175,6 +178,10 @@ function CredForm({ group }: { group?: CredGroup }) {
           ) : null}
           <label className="iv-cred-label">Nama grup</label>
           <input className="iv-field" value={name} readOnly={!!g} maxLength={32} placeholder="odoo" spellCheck={false} onChange={e => setName(e.target.value)} />
+          <label className="iv-cred-label">Jenis</label>
+          <input className="iv-field" list="iv-cred-types" value={type} maxLength={24} placeholder={DEFAULT_TYPE} spellCheck={false} onChange={e => setType(e.target.value)} />
+          <datalist id="iv-cred-types">{[...new Set([...TYPES, ...(list ?? []).map(x => x.type)])].map(t => <option key={t} value={t} />)}</datalist>
+          <p className="iv-cred-hint">Jadi folder di sidebar dan sheet di spreadsheet. Pilih dari daftar atau ketik jenis baru.</p>
           <label className="iv-cred-label">Isi</label>
           {rows.map((r, i) => {
             const open = r.had && g ? revealed?.[g]?.[r.key.toUpperCase()] : undefined

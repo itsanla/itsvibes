@@ -39,12 +39,17 @@ export interface SearchResult { q: string; total: number; sessions: SearchSessio
 export interface FolderShortcut { id: string; label: string; path: string }
 // halaman Cred: grup kredensial dan nama variabelnya (nilai tidak pernah dikirim ke klien)
 export interface CredField { key: string; variable: string }
-export interface CredGroup { name: string; fields: CredField[] }
+// type = jenis (PAT, MCP, OAuth, SSH, TOTP, ...): folder di sidebar dan sheet di spreadsheet
+export interface CredGroup { name: string; type: string; fields: CredField[] }
 // hanya dikirim setelah password halaman Cred benar (tombol Tampilkan)
 export interface CredReveal { name: string; fields: (CredField & { value: string })[] }
 // setup OAuth2 Google di halaman Cred: sudah ada berkas client, sudah login, dan akun yang terhubung (tanpa nilai rahasia apa pun)
 // auto = alamat balik mengarah ke itsvibes (client Web), jadi login cukup satu klik; selain itu cara tempel
-export interface GoogleStatus { name: string; client: boolean; connected: boolean; email: string | null; redirect: string | null; auto: boolean }
+// drive = izin Drive sudah diberikan (perlu untuk memilih folder dan membuat spreadsheet); koneksi lama hanya punya izin Sheets
+export interface GoogleStatus { name: string; client: boolean; connected: boolean; email: string | null; redirect: string | null; auto: boolean; drive: boolean }
+// sinkronisasi kredensial ke spreadsheet Google di folder pilihan pemilik: satu sheet per jenis, otomatis tiap kali kredensial berubah
+export interface CredSync { folderId: string | null; folderPath: string | null; spreadsheetId: string | null; url: string | null; lastSync: string | null; lastError: string | null; running: boolean }
+export interface DriveFolder { id: string; name: string }
 // git: kode git status (M, A, D, R, U, ?) untuk berkas, '*' untuk folder yang isinya berubah
 // hidden: disembunyikan bawaan (node_modules, .git, ...) atau cocok dengan .gitignore; hanya terkirim saat diminta semua
 // count: jumlah isi folder, tidak ada kalau folder induknya terlalu besar untuk dihitung

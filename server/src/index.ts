@@ -18,6 +18,7 @@ import { foldersApi } from './folders.ts'
 import { lastApi } from './last.ts'
 import { credLockApi, credsApi } from './creds.ts'
 import { CALLBACK_PATH, googleApi, googleCallback } from './googleoauth.ts'
+import { credSyncApi, startCredSync } from './credsync.ts'
 import { projectsApi } from './projects.ts'
 import { searchSessions } from './search.ts'
 import { attachTerminal, setTerminalEnabled, terminalEnabled } from './terminal.ts'
@@ -353,6 +354,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, status, data)
       }
       // setup OAuth2 Google di halaman Cred: unggah berkas client, alamat login, dan penukaran kode
+      // Settings tab Cred: folder Drive tujuan, status, dan sinkronisasi manual spreadsheet kredensial
+      if (url.pathname === '/api/cred-sync' || url.pathname.startsWith('/api/cred-sync/')) {
+        const method = req.method ?? 'GET'
+        const action = url.pathname.slice('/api/cred-sync'.length).replace(/^\//, '')
+        return json(res, ...(await credSyncApi(method, action, method === 'GET' ? { parent: url.searchParams.get('parent') ?? 'root' } : await body(req))))
+      }
       if (url.pathname === '/api/google' || url.pathname.startsWith('/api/google/')) {
         const method = req.method ?? 'GET'
         const action = url.pathname.slice('/api/google'.length).replace(/^\//, '')
@@ -710,6 +717,7 @@ server.listen(PORT, HOST, () => {
   console.log(`itsvibes-server ${VERSION} di http://${HOST}:${PORT}`)
   startKeepalive()
   startXaiKeepalive()
+  startCredSync()
   startGrokProxy()
   // Chromium dinyalakan sejak awal supaya Playwright MCP milik sesi Claude langsung menemukan port CDP-nya
   if (BROWSER_ENABLED && browser.available) void browser.start()

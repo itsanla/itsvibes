@@ -4,7 +4,7 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, GoogleStatus, TreeListing, TreeSearch } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredSync, DriveFolder, GoogleStatus, TreeListing, TreeSearch } from '../../../shared/protocol'
 
 // Satu koneksi WebSocket ke itsvibes-server untuk seluruh aplikasi. Layar membaca state lewat useClient().
 
@@ -341,8 +341,8 @@ class Client {
   creds() {
     return this.api<CredGroup[]>('/api/creds')
   }
-  saveCred(name: string, fields: { key: string; value?: string }[]) {
-    return this.api<CredGroup[]>(`/api/creds/${encodeURIComponent(name)}`, 'PUT', { fields })
+  saveCred(name: string, fields: { key: string; value?: string }[], type?: string) {
+    return this.api<CredGroup[]>(`/api/creds/${encodeURIComponent(name)}`, 'PUT', { fields, type })
   }
   deleteCred(name: string) {
     return this.api<CredGroup[]>(`/api/creds/${encodeURIComponent(name)}`, 'DELETE')
@@ -358,17 +358,30 @@ class Client {
     return this.api<CredReveal[]>('/api/cred-reveal', 'POST', { password })
   }
   // setup OAuth2 Google: status, unggah berkas client, alamat login, dan tukar kode (nilai rahasia tidak pernah dikirim balik)
-  googleStatus(name: string) {
-    return this.api<GoogleStatus>(`/api/google?name=${encodeURIComponent(name)}`)
+  googleStatus() {
+    return this.api<GoogleStatus>('/api/google')
   }
-  googleClient(name: string, json: string) {
-    return this.api<GoogleStatus>('/api/google/client', 'POST', { name, json })
+  googleClient(json: string) {
+    return this.api<GoogleStatus>('/api/google/client', 'POST', { json })
   }
-  googleAuthUrl(name: string) {
-    return this.api<{ url: string; redirect: string }>('/api/google/auth-url', 'POST', { name })
+  googleAuthUrl() {
+    return this.api<{ url: string; redirect: string }>('/api/google/auth-url', 'POST', {})
   }
-  googleExchange(name: string, pasted: string) {
-    return this.api<GoogleStatus>('/api/google/exchange', 'POST', { name, pasted })
+  googleExchange(pasted: string) {
+    return this.api<GoogleStatus>('/api/google/exchange', 'POST', { pasted })
+  }
+  // Settings tab Cred: sinkronisasi spreadsheet kredensial (folder Drive tujuan, status, sinkron sekarang)
+  credSync() {
+    return this.api<CredSync>('/api/cred-sync')
+  }
+  driveFolders(parent: string) {
+    return this.api<DriveFolder[]>(`/api/cred-sync/folders?parent=${encodeURIComponent(parent)}`)
+  }
+  setSyncFolder(folderId: string, folderPath: string) {
+    return this.api<CredSync>('/api/cred-sync/folder', 'POST', { folderId, folderPath })
+  }
+  runCredSync() {
+    return this.api<CredSync>('/api/cred-sync/run', 'POST', {})
   }
   // terminal: status nyala/mati di server (server lama tanpa endpoint = mati)
   async loadTerminal() {
