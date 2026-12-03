@@ -1,4 +1,4 @@
-import { Stack, router, useFocusEffect } from 'expo-router'
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
@@ -13,9 +13,10 @@ import { modelsFor } from '../lib/models'
 import { useClient } from '../lib/client'
 import { COLUMN, useWide } from '../lib/layout'
 import { C } from '../lib/theme'
-import { shortPath } from '../lib/format'
+import { liveLine, shortPath } from '../lib/format'
 import Icon from '../components/Icon'
 import Sheet, { Group, Row } from '../components/Sheet'
+import UsageSheet from '../components/UsageSheet'
 
 // Sesi baru dibuat di home Bima (~) kecuali folder kerja dipilih; daftar folder datang dari server
 export default function NewSession() {
@@ -27,8 +28,16 @@ export default function NewSession() {
   const [model, setModel] = useState<string>()
   const [effort, setEffort] = useState<EffortLevel>()
   const [modelOpen, setModelOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [cwd, setCwd] = useState<string>()
+  // ?cwd=: "Buka sesi di sini" dari mode Folder di sidebar
+  const params = useLocalSearchParams<{ cwd?: string }>()
+  const [cwd, setCwd] = useState<string | undefined>(params.cwd || undefined)
+  // layar ini bisa sudah terbuka saat "Buka sesi di sini" dipilih lagi untuk folder lain
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (params.cwd) setCwd(params.cwd)
+  }, [params.cwd])
   const [dirs, setDirs] = useState<string[]>([])
   const [pickDir, setPickDir] = useState(false)
   const [q, setQ] = useState('')
@@ -76,10 +85,16 @@ export default function NewSession() {
         />
       )}
       <View style={s.body}>
-        <Pressable style={s.where} onPress={() => { setQ(''); setPickDir(true); c.cwds().then(setDirs, () => undefined) }}>
-          <Icon name="folder" size={16} color={C.dim} />
-          <Text style={s.whereText}>Folder kerja: {cwd ? shortPath(cwd) : '~ (home Bima)'}</Text>
-        </Pressable>
+        <View style={s.top}>
+          <Pressable style={s.where} onPress={() => { setQ(''); setPickDir(true); c.cwds().then(setDirs, () => undefined) }}>
+            <Icon name="folder" size={16} color={C.dim} />
+            <Text style={s.whereText} numberOfLines={1}>Folder kerja: {cwd ? shortPath(cwd) : '~ (home Bima)'}</Text>
+          </Pressable>
+          {/* sumber AI, autocompact, dan kuota paket, sama dengan chip Penggunaan di web */}
+          <Pressable style={s.usage} onPress={() => { c.requestUsage(); setUsageOpen(true) }} hitSlop={6}>
+            <Text style={s.usageText} numberOfLines={1}>{liveLine(c.plan) || 'Penggunaan'}</Text>
+          </Pressable>
+        </View>
       </View>
       <View style={[{ paddingBottom: insets.bottom + 10, paddingTop: 6 }, wide && COLUMN]}>
         <Composer
@@ -111,6 +126,14 @@ export default function NewSession() {
         </Group>
       </Sheet>
 
+      <UsageSheet
+        visible={usageOpen}
+        onClose={() => setUsageOpen(false)}
+        usage={c.usage.get('')}
+        loading={c.usageLoading}
+        running={false}
+        onRefresh={() => c.requestUsage()}
+      />
       <AttachSheet visible={att.picker} onClose={att.closePicker} onPick={att.pick} />
 
       <ModelSheet
@@ -128,7 +151,10 @@ export default function NewSession() {
 
 const s = StyleSheet.create({
   body: { flex: 1, padding: 16 },
-  where: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingVertical: 6 },
-  whereText: { color: C.dim, fontSize: 14 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  where: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
+  usage: { backgroundColor: C.card, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, maxWidth: '50%' },
+  usageText: { color: C.dim, fontSize: 12.5, fontVariant: ['tabular-nums'] },
+  whereText: { color: C.dim, fontSize: 14, flexShrink: 1 },
   search: { backgroundColor: C.card, color: C.text, borderRadius: 10, marginHorizontal: 16, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15 },
 })

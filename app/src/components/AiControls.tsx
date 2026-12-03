@@ -5,13 +5,22 @@ import { windowLabel } from '../lib/format'
 import { C } from '../lib/theme'
 import { SectionLabel } from './Sheet'
 
-function Seg({ items }: { items: { key: string; label: string; on: boolean; off?: boolean; mark?: boolean; onPress: () => void }[] }) {
+// perRow: jumlah tombol per baris; yang berlebih turun ke baris berikutnya dengan lebar tombol tetap sama
+function Seg({ items, perRow }: { items: { key: string; label: string; on: boolean; off?: boolean; mark?: boolean; onPress: () => void }[]; perRow?: number }) {
+  const n = perRow ?? items.length
+  const rows: (typeof items)[] = []
+  for (let i = 0; i < items.length; i += n) rows.push(items.slice(i, i + n))
   return (
     <View style={s.seg}>
-      {items.map(i => (
-        <Pressable key={i.key} onPress={i.onPress} style={[s.item, i.on && s.itemOn, i.off && { opacity: 0.5 }]}>
-          <Text style={[s.text, i.on && s.textOn]}>{i.label}{i.mark ? ' •' : ''}</Text>
-        </Pressable>
+      {rows.map((row, r) => (
+        <View key={r} style={s.row}>
+          {row.map(i => (
+            <Pressable key={i.key} onPress={i.onPress} style={[s.item, i.on && s.itemOn, i.off && { opacity: 0.5 }]}>
+              <Text style={[s.text, i.on && s.textOn]} numberOfLines={1}>{i.label}{i.mark ? ' •' : ''}</Text>
+            </Pressable>
+          ))}
+          {Array.from({ length: n - row.length }, (_, k) => <View key={`pad${k}`} style={{ flex: 1 }} />)}
+        </View>
       ))}
     </View>
   )
@@ -33,6 +42,7 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
     <View>
       <SectionLabel>Sumber AI</SectionLabel>
       <Seg
+        perRow={3}
         items={v.sources.map(x => ({
           key: x.id, label: x.label, on: x.id === shown, off: !x.ready, mark: deferred && x.id === used,
           onPress: () => (deferred ? onPick(x.id) : c.setSource(x.id)),
@@ -56,7 +66,8 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
 }
 
 const s = StyleSheet.create({
-  seg: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 16, backgroundColor: C.card },
+  seg: { gap: 4, padding: 4, borderRadius: 16, backgroundColor: C.card },
+  row: { flexDirection: 'row', gap: 4 },
   item: { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
   itemOn: { backgroundColor: C.panel2 },
   text: { color: C.dim, fontSize: 15, fontWeight: '600' },

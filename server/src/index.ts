@@ -1,3 +1,4 @@
+import './migrate.ts' // harus paling awal: memindahkan data lokasi lama sebelum config.ts menghitung lokasi
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -7,10 +8,19 @@ import zlib from 'node:zlib'
 import { WebSocket, WebSocketServer } from 'ws'
 import { bearer, checkToken, createPairCode, redeemPairCode } from './auth.ts'
 import { GatewayError, gatewayCredentials, gatewaySources, importCredentials, startKeepalive } from './gateway.ts'
+import { startGrokProxy } from './grokproxy.ts'
+import { startXaiKeepalive } from './xai.ts'
 import { BrowserHost, type Viewer } from './browser.ts'
-import { APK_DIR, BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, VERSION, WEB_DIR } from './config.ts'
+import { APK_DIR, BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, UPLOADS_DIR, VERSION, WEB_DIR } from './config.ts'
 import { Hub } from './runner.ts'
+import { OFFICE, officePdf } from './preview.ts'
+import { foldersApi } from './folders.ts'
+import { lastApi } from './last.ts'
+import { credLockApi, credsApi } from './creds.ts'
+import { googleApi } from './googleoauth.ts'
+import { projectsApi } from './projects.ts'
 import { searchSessions } from './search.ts'
+import { attachTerminal, setTerminalEnabled, terminalEnabled } from './terminal.ts'
 import { diskAgentById, diskAgentItems, diskAgents, findFile, history, historyFrom, userImages, isAutomated, listFiles, liveElsewhere, meta } from './sessions.ts'
 import { PROTOCOL_VERSION } from '../../shared/protocol.ts'
 import type { BrowserClientMsg, ClientMessage, ServerMessage, SessionSummary } from '../../shared/protocol.ts'
@@ -127,7 +137,7 @@ async function body(req: http.IncomingMessage): Promise<any> {
 
 const FILE_TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.pdf': 'application/pdf',
-  // dibaca oleh penampil /viewer.html (viewer/), bukan ditampilkan langsung oleh browser
+  // diunduh apa adanya lewat /api/file, ditampilkan sebagai PDF lewat /api/preview
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -135,13 +145,13 @@ const FILE_TYPES: Record<string, string> = {
 }
 const FILE_MAX = 40 * 1024 * 1024
 
-// Berkas dokumen (pdf, xlsx, docx, pptx, dll) disimpan di ~/uploads/<tanggal>-<acak>/ dan Claude membacanya lewat path
+// Berkas dokumen (pdf, xlsx, docx, pptx, dll) disimpan di <ITSVIBES_HOME>/uploads/<tanggal>-<acak>/ dan Claude membacanya lewat path
 const UPLOAD_MAX = 50 * 1024 * 1024
 async function receiveUpload(req: http.IncomingMessage, url: URL, res: http.ServerResponse) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Gunakan POST' })
   const name = path.basename(url.searchParams.get('name') ?? '').replace(/[^\p{L}\p{N}._ -]/gu, '_').replace(/^\.+/, '').slice(0, 120)
   if (!name) return json(res, 400, { error: 'Nama berkas kosong' })
-  const dir = path.join(os.homedir(), 'uploads', `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(3).toString('hex')}`)
+  const dir = path.join(UPLOADS_DIR, `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(3).toString('hex')}`)
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, name)
   let size = 0
@@ -161,7 +171,8 @@ async function receiveUpload(req: http.IncomingMessage, url: URL, res: http.Serv
 }
 
 // hanya gambar, PDF, dan dokumen Office di folder yang diizinkan; path diselesaikan dulu (realpath) supaya ../ dan symlink tidak lolos
-function sendFile(req: http.IncomingMessage, url: URL, res: http.ServerResponse) {
+// text: berkas apa pun (kode, catatan) untuk penampil teks; isinya diperiksa sendiri oleh sendText
+function resolveFile(url: URL, text = false): { real: string; st: fs.Stats; type: string } | { status: number; error: string } {
   const home = os.homedir()
   const roots = [home, '/Data_A/project', '/tmp'].flatMap(r => {
     try {
@@ -174,21 +185,108 @@ function sendFile(req: http.IncomingMessage, url: URL, res: http.ServerResponse)
   const cwd = url.searchParams.get('cwd') ?? ''
   if (raw === '~' || raw.startsWith('~/')) raw = path.join(home, raw.slice(1))
   else if (!path.isAbsolute(raw)) raw = path.resolve(path.isAbsolute(cwd) ? cwd : home, raw)
-  const type = FILE_TYPES[path.extname(raw).toLowerCase()]
-  if (!type) return json(res, 400, { error: 'Hanya gambar (png, jpg, webp), pdf, docx, pptx, xlsx, dan xls yang bisa dipratinjau' })
+  const type = text ? 'text/plain; charset=utf-8' : FILE_TYPES[path.extname(raw).toLowerCase()]
+  if (!type) return { status: 400, error: 'Hanya gambar (png, jpg, webp), pdf, docx, pptx, xlsx, dan xls yang bisa dipratinjau' }
   let real: string
   try {
     real = fs.realpathSync(raw)
   } catch {
-    return json(res, 404, { error: 'Berkas tidak ditemukan: ' + raw })
+    return { status: 404, error: 'Berkas tidak ditemukan: ' + raw }
   }
-  if (!roots.some(r => real === r || real.startsWith(r + path.sep))) return json(res, 403, { error: 'Folder ini tidak diizinkan untuk pratinjau' })
+  if (!roots.some(r => real === r || real.startsWith(r + path.sep))) return { status: 403, error: 'Folder ini tidak diizinkan untuk pratinjau' }
   const st = fs.statSync(real)
-  if (!st.isFile()) return json(res, 404, { error: 'Bukan berkas' })
-  if (st.size > FILE_MAX) return json(res, 413, { error: 'Berkas terlalu besar (maks 40 MB)' })
-  res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-name': encodeURIComponent(path.basename(real)) })
+  if (!st.isFile()) return { status: 404, error: 'Bukan berkas' }
+  if (st.size > FILE_MAX) return { status: 413, error: 'Berkas terlalu besar (maks 40 MB)' }
+  return { real, st, type }
+}
+
+function sendFile(req: http.IncomingMessage, url: URL, res: http.ServerResponse) {
+  const f = resolveFile(url)
+  if ('error' in f) return json(res, f.status, { error: f.error })
+  res.writeHead(200, { 'content-type': f.type, 'content-length': f.st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-name': encodeURIComponent(path.basename(f.real)) })
   if (req.method === 'HEAD') return res.end()
-  fs.createReadStream(real).pipe(res)
+  fs.createReadStream(f.real).pipe(res)
+}
+
+// berkas teks (kode, markdown, log) untuk penampil /viewer.html: paling banyak TEXT_MAX pertama,
+// berkas biner (ada byte NUL di awal) ditolak supaya tidak tampil sebagai sampah
+const TEXT_MAX = 2 * 1024 * 1024
+async function sendText(url: URL, res: http.ServerResponse) {
+  const f = resolveFile(url, true)
+  if ('error' in f) return json(res, f.status, { error: f.error })
+  const fh = await fs.promises.open(f.real, 'r')
+  try {
+    const buf = Buffer.alloc(Math.min(f.st.size, TEXT_MAX))
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+    const data = buf.subarray(0, bytesRead)
+    if (data.subarray(0, 8000).includes(0)) return json(res, 415, { error: 'Berkas biner, tidak bisa ditampilkan sebagai teks' })
+    res.writeHead(200, { 'content-type': f.type, 'content-length': data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-truncated': f.st.size > TEXT_MAX ? '1' : '0', 'x-mtime': String(Math.floor(f.st.mtimeMs)) })
+    res.end(data)
+  } finally {
+    await fh.close()
+  }
+}
+
+// simpan hasil edit di mode Kode: hanya berkas teks yang sudah ada di folder yang diizinkan, tidak membuat berkas baru.
+// mtime dari saat berkas dibaca dicocokkan dulu; kalau berkas berubah (misal diedit Claude) ditolak 409 supaya tidak menimpa diam-diam
+async function receiveWrite(req: http.IncomingMessage, url: URL, res: http.ServerResponse) {
+  const f = resolveFile(url, true)
+  if ('error' in f) return json(res, f.status, { error: f.error })
+  if (f.st.size > TEXT_MAX) return json(res, 413, { error: 'Berkas lebih dari 2 MB, tidak bisa diedit di sini' })
+  let raw = ''
+  for await (const chunk of req) {
+    raw += chunk
+    if (raw.length > TEXT_MAX * 2) return json(res, 413, { error: 'Isi terlalu besar (maksimal 2 MB)' })
+  }
+  let input: { text?: unknown; mtime?: unknown; force?: unknown }
+  try {
+    input = JSON.parse(raw)
+  } catch {
+    return json(res, 400, { error: 'Isi tidak valid' })
+  }
+  if (typeof input.text !== 'string') return json(res, 400, { error: 'Isi berkas kosong atau bukan teks' })
+  const data = Buffer.from(input.text, 'utf8')
+  if (data.length > TEXT_MAX) return json(res, 413, { error: 'Isi terlalu besar (maksimal 2 MB)' })
+  if (data.subarray(0, 8000).includes(0)) return json(res, 415, { error: 'Isi mengandung byte biner, tidak disimpan' })
+  const fd = fs.openSync(f.real, 'r')
+  let head: Buffer
+  try {
+    head = Buffer.alloc(Math.min(f.st.size, 8000))
+    fs.readSync(fd, head, 0, head.length, 0)
+  } finally {
+    fs.closeSync(fd)
+  }
+  if (head.includes(0)) return json(res, 415, { error: 'Berkas biner, tidak bisa diedit' })
+  const cur = Math.floor(f.st.mtimeMs)
+  if (input.force !== true && Number(input.mtime) !== cur) return json(res, 409, { error: 'Berkas berubah sejak dibuka', mtime: cur })
+  // tulis ke berkas sementara di folder yang sama lalu rename, supaya berkas tidak pernah setengah tertulis; izin berkas dipertahankan
+  const tmp = path.join(path.dirname(f.real), `.${path.basename(f.real)}.itsvibes-${process.pid}.tmp`)
+  try {
+    fs.writeFileSync(tmp, data, { mode: f.st.mode & 0o7777 })
+    fs.chmodSync(tmp, f.st.mode & 0o7777)
+    fs.renameSync(tmp, f.real)
+  } catch (e) {
+    fs.rmSync(tmp, { force: true })
+    return json(res, 500, { error: 'Gagal menyimpan: ' + (e as Error).message })
+  }
+  const st = fs.statSync(f.real)
+  console.log(`edit berkas ${f.real} (${data.length} byte)`)
+  json(res, 200, { mtime: Math.floor(st.mtimeMs), size: st.size })
+}
+
+// dokumen Office sebagai PDF untuk penampil /viewer.html
+async function sendPreview(url: URL, res: http.ServerResponse) {
+  const f = resolveFile(url)
+  if ('error' in f) return json(res, f.status, { error: f.error })
+  if (!OFFICE.test(f.real)) return json(res, 400, { error: 'Hanya docx, pptx, xlsx, dan xls yang dikonversi ke PDF' })
+  let pdf: string
+  try {
+    pdf = await officePdf(f.real, f.st)
+  } catch (e) {
+    return json(res, 502, { error: (e as Error).message })
+  }
+  res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': fs.statSync(pdf).size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+  fs.createReadStream(pdf).pipe(res)
 }
 
 const authed = (req: http.IncomingMessage, url: URL) => checkToken(bearer(req.headers.authorization) ?? url.searchParams.get('token'))
@@ -222,6 +320,41 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/upload') return receiveUpload(req, url, res)
       if (url.pathname === '/api/cwds') return json(res, 200, cwds())
+      // mode Folder di sidebar web: pintasan folder dan pohon berkas (hanya membaca berkas)
+      if (url.pathname === '/api/tree' || url.pathname === '/api/tree/search' || url.pathname === '/api/folders' || url.pathname.startsWith('/api/folders/')) {
+        const method = req.method ?? 'GET'
+        return json(res, ...(await foldersApi(method, url, method === 'GET' ? {} : await body(req))))
+      }
+      // sesi dan folder terakhir dibuka, per perangkat (web atau mobile)
+      if (url.pathname === '/api/last') {
+        const method = req.method ?? 'GET'
+        return json(res, ...lastApi(method, url, method === 'GET' ? {} : await body(req)))
+      }
+      // path project yang dihubungkan ke sesi (tombol Project di kolom ketik)
+      if (url.pathname === '/api/projects') {
+        const method = req.method ?? 'GET'
+        return json(res, ...projectsApi(method, method === 'GET' ? {} : await body(req)))
+      }
+      // halaman Cred: daftar variabel dan isi grup (nilai tidak pernah dikirim balik ke klien)
+      if (url.pathname === '/api/creds' || url.pathname.startsWith('/api/creds/')) {
+        const method = req.method ?? 'GET'
+        return json(res, ...credsApi(method, decodeURIComponent(url.pathname.slice('/api/creds/'.length)), method === 'GET' || method === 'DELETE' ? {} : await body(req)))
+      }
+      // tombol Tampilkan: password halaman Cred (dibuat sekali) dan pembukaan nilai tersimpan
+      if (url.pathname === '/api/cred-lock' || url.pathname === '/api/cred-reveal') {
+        const method = req.method ?? 'GET'
+        const [status, data] = credLockApi(method, method === 'GET' ? {} : await body(req), url.pathname === '/api/cred-reveal')
+        if (status === 403) await new Promise(r => setTimeout(r, 700))
+        return json(res, status, data)
+      }
+      // setup OAuth2 Google di halaman Cred: unggah berkas client, alamat login, dan penukaran kode
+      if (url.pathname === '/api/google' || url.pathname.startsWith('/api/google/')) {
+        const method = req.method ?? 'GET'
+        const action = url.pathname.slice('/api/google'.length).replace(/^\//, '')
+        const [status, data] = await googleApi(method, action, method === 'GET' ? { name: url.searchParams.get('name') } : await body(req))
+        if (status === 400 && action === 'exchange') await new Promise(r => setTimeout(r, 500))
+        return json(res, status, data)
+      }
       // jepretan kecil layar browser untuk kartu di halaman sesi
       if (url.pathname === '/api/browser/snapshot') {
         const jpeg = BROWSER_ENABLED ? await browser.snapshot() : null
@@ -230,7 +363,19 @@ const server = http.createServer(async (req, res) => {
         return res.end(jpeg)
       }
       // berkas gambar/PDF/dokumen Office yang disebut Claude, untuk pratinjau di drawer
+      if (url.pathname === '/api/file' && req.method === 'PUT') return receiveWrite(req, url, res)
       if (url.pathname === '/api/file') return sendFile(req, url, res)
+      if (url.pathname === '/api/preview') return sendPreview(url, res)
+      if (url.pathname === '/api/text') return sendText(url, res)
+      // terminal di drawer: nyala/mati dari Pengaturan (bawaan mati)
+      if (url.pathname === '/api/terminal') {
+        if (req.method === 'POST') {
+          const b = await body(req)
+          if (typeof b.enabled !== 'boolean') return json(res, 400, { error: 'enabled harus true atau false' })
+          setTerminalEnabled(b.enabled)
+        }
+        return json(res, 200, { enabled: terminalEnabled() })
+      }
       // perangkat yang sudah terpasang boleh membuat kode untuk perangkat lain (browser baru), tanpa SSH ke Bima
       if (url.pathname === '/api/pair-code' && req.method === 'POST') return json(res, 200, { code: createPairCode() })
       // gateway kredensial untuk bclaude: hanya lewat header Authorization (token di URL ikut tercatat di log proxy)
@@ -336,7 +481,7 @@ function serveWeb(req: http.IncomingMessage, url: URL, res: http.ServerResponse)
 
 // APK tidak berisi rahasia (token didapat saat pairing), jadi boleh diunduh tanpa login
 function download(url: URL, res: http.ServerResponse) {
-  const files = fs.existsSync(APK_DIR) ? fs.readdirSync(APK_DIR).filter(f => f.endsWith('.apk')).sort().reverse() : []
+  const files = fs.existsSync(APK_DIR) ? fs.readdirSync(APK_DIR).filter(f => f.endsWith('.apk')).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })) : [] // 1.10.0 di atas 1.9.0
   const name = decodeURIComponent(url.pathname.slice('/download/'.length))
   if (name) {
     if (!files.includes(name)) return json(res, 404, { error: 'Tidak ada' })
@@ -356,6 +501,7 @@ ${files.map(f => `<p><a style="color:#8ab4ff;font-size:18px" href="/download/${e
 
 // pesan berisi foto dari HP bisa beberapa MB
 const wss = new WebSocketServer({ noServer: true, maxPayload: 40 << 20 })
+const terminalWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 })
 const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20, perMessageDeflate: false })
 
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
@@ -371,6 +517,17 @@ function badImages(images: unknown): string | null {
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', 'http://x')
+  if (url.pathname === '/ws/terminal' && authed(req, url)) {
+    const from = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?').split(',')[0]!.trim()
+    terminalWss.handleUpgrade(req, socket, head, ws => {
+      let alive = true
+      const beat = setInterval(() => (alive ? ((alive = false), ws.ping()) : ws.terminate()), 20_000)
+      ws.on('pong', () => (alive = true))
+      ws.on('close', () => clearInterval(beat))
+      attachTerminal(ws, url, from)
+    })
+    return
+  }
   if (url.pathname === '/ws/browser' && BROWSER_ENABLED && authed(req, url)) {
     browserWss.handleUpgrade(req, socket, head, ws => {
       let alive = true
@@ -547,6 +704,8 @@ setInterval(() => {
 server.listen(PORT, HOST, () => {
   console.log(`itsvibes-server ${VERSION} di http://${HOST}:${PORT}`)
   startKeepalive()
+  startXaiKeepalive()
+  startGrokProxy()
   // Chromium dinyalakan sejak awal supaya Playwright MCP milik sesi Claude langsung menemukan port CDP-nya
   if (BROWSER_ENABLED && browser.available) void browser.start()
   // hangatkan cache judul supaya daftar sesi pertama tidak lambat

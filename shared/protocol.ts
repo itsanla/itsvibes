@@ -35,6 +35,23 @@ export interface SearchHit {
 export interface SearchSession { id: string; title: string; count: number; messages: number; hits: SearchHit[] } // messages: jumlah pesan yang cocok (hits dibatasi)
 export interface SearchResult { q: string; total: number; sessions: SearchSession[]; ms: number; truncated: boolean }
 
+// Mode Folder di sidebar web: pintasan folder (tersimpan di Bima) dan pohon berkas yang dimuat per folder
+export interface FolderShortcut { id: string; label: string; path: string }
+// halaman Cred: grup kredensial dan nama variabelnya (nilai tidak pernah dikirim ke klien)
+export interface CredField { key: string; variable: string }
+export interface CredGroup { name: string; fields: CredField[] }
+// hanya dikirim setelah password halaman Cred benar (tombol Tampilkan)
+export interface CredReveal { name: string; fields: (CredField & { value: string })[] }
+// setup OAuth2 Google di halaman Cred: sudah ada berkas client, sudah login, dan akun yang terhubung (tanpa nilai rahasia apa pun)
+export interface GoogleStatus { name: string; client: boolean; connected: boolean; email: string | null }
+// git: kode git status (M, A, D, R, U, ?) untuk berkas, '*' untuk folder yang isinya berubah
+// hidden: disembunyikan bawaan (node_modules, .git, ...) atau cocok dengan .gitignore; hanya terkirim saat diminta semua
+// count: jumlah isi folder, tidak ada kalau folder induknya terlalu besar untuk dihitung
+export interface TreeEntry { name: string; dir: boolean; link?: boolean; count?: number; git?: string; hidden?: boolean; mtime?: number; size?: number }
+export interface TreeListing { path: string; repo?: string; entries: TreeEntry[]; hidden: number; truncated: number } // hidden: jumlah yang tidak dikirim
+export interface TreeSearchHit { name: string; path: string }
+export interface TreeSearch { path: string; q: string; entries: TreeSearchHit[]; truncated: number }
+
 export type ChatItem =
   | { k: 'user'; id: string; ts: string; text: string; images?: number }
   | { k: 'assistant'; id: string; ts: string; text: string }
@@ -99,8 +116,8 @@ export interface PlanWindow { label: string; utilization: number | null; resetsA
 export interface PlanInfo { subscription: string | null; session: PlanWindow | null; weekly: PlanWindow[] }
 
 // sumber AI yang dipakai sesi: akun Claude Code perusahaan, akun pribadi, atau gateway Merapi
-export type SourceId = 'produk' | 'personal' | 'merapi'
-export interface SourceInfo { id: SourceId; label: string; ready: boolean; hint: string }
+export type SourceId = string // 'produk' | 'personal' | 'merapi' atau id akun tambahan (Claude atau Grok)
+export interface SourceInfo { id: SourceId; label: string; ready: boolean; hint: string; type: 'claude' | 'grok' | 'merapi' }
 export const COMPACT_WINDOWS = [100_000, 200_000, 500_000, 1_000_000]
 export interface AiSettings { source: SourceId; compactWindow: number; sources: SourceInfo[] }
 

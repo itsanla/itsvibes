@@ -1,18 +1,28 @@
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
+import { CONFIG_DIR, ITSVIBES_HOME, STATE_DIR } from './paths.ts'
+
+export { CONFIG_DIR, ITSVIBES_HOME, STATE_DIR }
 
 const home = os.homedir()
 
-export const VERSION = '1.7.0'
+export const VERSION = '1.8.0'
 // Traefik (coolify-proxy) menjangkau host lewat gateway jaringan coolify, jadi port ini tidak perlu terbuka ke internet
 export const HOST = process.env.ITSVIBES_HOST ?? '10.0.1.1'
 export const PORT = Number(process.env.ITSVIBES_PORT ?? 6700)
 export const CLAUDE_BIN = process.env.ITSVIBES_CLAUDE ?? path.join(home, '.local/bin/claude')
 export const PROJECTS_DIR = path.join(home, '.claude/projects')
 export const LIVE_DIR = path.join(home, '.claude/sessions')
-export const CONFIG_DIR = process.env.ITSVIBES_CONFIG ?? path.join(home, '.config/itsvibes')
-export const STATE_DIR = process.env.ITSVIBES_STATE ?? path.join(home, '.local/state/itsvibes')
+// unggahan dari HP dan cache (pratinjau Office, Chromium) ikut ITSVIBES_HOME
+export const UPLOADS_DIR = path.join(ITSVIBES_HOME, 'uploads')
+export const CACHE_DIR = path.join(ITSVIBES_HOME, 'cache')
 export const APK_DIR = path.join(STATE_DIR, 'apk')
+// Sumber Grok: Claude Code tetap yang menjalankan agen, tetapi bicara ke proxy penerjemah lokal (grokproxy.ts) yang meneruskan ke xAI
+export const GROK_PROXY_PORT = Number(process.env.ITSVIBES_GROK_PROXY_PORT ?? 6713)
+// rahasia per proses server: hanya proses claude anak itsvibes yang boleh memakai proxy
+export const GROK_PROXY_SECRET = crypto.randomBytes(24).toString('hex')
+export const GROK_DEFAULT_MODEL = process.env.ITSVIBES_GROK_MODEL ?? 'grok-4.7'
 // hasil `expo export -p web` (deploy/build-web.sh); kosong = versi web belum dipasang
 export const WEB_DIR = process.env.ITSVIBES_WEB ?? path.join(STATE_DIR, 'web')
 export const DEFAULT_CWD = process.env.ITSVIBES_CWD ?? home

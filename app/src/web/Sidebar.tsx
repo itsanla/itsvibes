@@ -3,6 +3,11 @@ import { type MouseEvent, useMemo, useRef, useState } from 'react'
 import type { SessionSummary } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { sessionSub } from '../lib/format'
+import CodePanel from './CodePanel'
+import CredPanel from './CredPanel'
+import FolderPanel from './FolderPanel'
+import { getLast } from './last'
+import { codeUrl, lastCodeFile } from './project'
 import { Dialog, I, setUI, useUI } from './ui'
 
 function bucket(ms: number): string {
@@ -104,18 +109,61 @@ export default function Sidebar() {
     : c.conn === 'unauthorized' ? { cls: 'err', text: 'Token tidak berlaku' }
     : { cls: 'err', text: 'Terputus' }
   const notif = c.notifierOn
+  // tab Sesi/Folder sekaligus berpindah halaman: ke sesi atau folder yang terakhir dibuka di web ini
+  const path = usePathname()
+  const showSesi = () => {
+    setUI({ sideMode: 'sesi' })
+    if (!path.startsWith('/folder') && !path.startsWith('/code') && !path.startsWith('/cred')) return
+    const id = getLast().chat
+    router.push(id && (!c.sessions.length || c.sessions.some(s => s.id === id)) ? `/session/${id}` : '/')
+  }
+  const showFolder = () => {
+    setUI({ sideMode: 'folder' })
+    if (path.startsWith('/folder')) return
+    const folder = getLast().folder
+    router.push(folder ? `/folder?path=${encodeURIComponent(folder)}` : '/folder')
+  }
+  // tab Kode: project yang terakhir dibuka (ada setelah tombol Project ditekan), berkas terakhirnya ikut dibuka lewat openCode
+  const showKode = () => {
+    setUI({ sideMode: 'kode' })
+    if (!path.startsWith('/code') && ui.codeRoot) router.push(codeUrl(ui.codeRoot, lastCodeFile(ui.codeRoot)))
+  }
+  const showCred = () => {
+    setUI({ sideMode: 'cred' })
+    if (!path.startsWith('/cred')) router.push('/cred?new=1')
+  }
+  const folderMode = ui.sideMode !== 'sesi'
+  // sesi yang prosesnya hidup (titik di daftar sesi), ditandai di tab Sesi selama mode Folder supaya tidak terlewat
+  const live = c.sessions.filter(s => s.pending > 0 || ['running', 'starting', 'waiting', 'idle'].includes(s.status))
+  const asking = live.filter(s => s.pending > 0 || s.status === 'waiting').length
+  const working = live.filter(s => s.status === 'running' || s.status === 'starting').length
+  const liveTitle = [asking ? `${asking} perlu jawaban` : '', working ? `${working} berjalan` : '', live.length - asking - working ? `${live.length - asking - working} siap` : ''].filter(Boolean).join(', ')
 
   return (
     <aside className="iv-side" style={{ width: ui.sidebarWidth }}>
       <div className="iv-side-head">
         <span className="iv-brand">itsvibes</span>
         <div className="iv-spacer" />
-        <button className="iv-icon-btn" onClick={() => c.refreshSessions()} title="Muat ulang daftar sesi">
-          {c.sessionsLoading ? <span className="iv-spin" /> : <I n="refresh" />}
-        </button>
-        <button className={`iv-icon-btn${picked ? ' on' : ''}`} onClick={() => setPicked(picked ? null : new Set())} title="Pilih sesi untuk dihapus"><I n="trash" /></button>
+        {folderMode ? null : (
+          <>
+            <button className="iv-icon-btn" onClick={() => c.refreshSessions()} title="Muat ulang daftar sesi">
+              {c.sessionsLoading ? <span className="iv-spin" /> : <I n="refresh" />}
+            </button>
+            <button className={`iv-icon-btn${picked ? ' on' : ''}`} onClick={() => setPicked(picked ? null : new Set())} title="Pilih sesi untuk dihapus"><I n="trash" /></button>
+          </>
+        )}
         <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: false })} title="Sembunyikan sidebar (Ctrl+B)"><I n="sidebar" /></button>
       </div>
+      <div className="iv-tabs" role="tablist">
+        <button role="tab" aria-selected={!folderMode} className={folderMode ? '' : 'on'} onClick={showSesi} title={folderMode && live.length ? liveTitle : undefined}>
+          Sesi
+          {folderMode && live.length ? <span className={`iv-tab-badge${asking ? ' warn' : working ? ' run' : ''}`}>{live.length}</span> : null}
+        </button>
+        <button role="tab" aria-selected={ui.sideMode === 'folder'} className={ui.sideMode === 'folder' ? 'on' : ''} onClick={showFolder}>Folder</button>
+        {ui.codeRoot ? <button role="tab" aria-selected={ui.sideMode === 'kode'} className={ui.sideMode === 'kode' ? 'on' : ''} onClick={showKode} title={ui.codeRoot}>Kode</button> : null}
+        <button role="tab" aria-selected={ui.sideMode === 'cred'} className={ui.sideMode === 'cred' ? 'on' : ''} onClick={showCred}>Cred</button>
+      </div>
+      {ui.sideMode === 'folder' ? <FolderPanel /> : ui.sideMode === 'kode' ? <CodePanel /> : ui.sideMode === 'cred' ? <CredPanel /> : (<>
       <button className="iv-new" onClick={newSession}>
         <I n="plus" s={18} w={2.4} /> Sesi baru <span className="iv-kbd">Ctrl+Shift+O</span>
       </button>
@@ -196,6 +244,7 @@ export default function Sidebar() {
         ))}
         {!groups.length ? <div className="iv-group" style={{ textAlign: 'center', textTransform: 'none', fontSize: 13 }}>{c.sessionsLoading ? 'Memuat…' : 'Tidak ada sesi'}</div> : null}
       </div>
+      </>)}
       <div className="iv-side-foot">
         <span className={`iv-dot ${conn.cls}`} />
         <span className="iv-grow" title={conn.text}>{conn.text}</span>

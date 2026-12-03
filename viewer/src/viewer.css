@@ -2,24 +2,47 @@ html, body { margin: 0; background: #1a1a1a; color: #ececec; font: 14px/1.45 sys
 .status { color: #a3a3a3; padding: 24px 16px; margin: 0; }
 .status.err { color: #f87171; }
 
-/* docx: halaman putih di atas latar gelap */
-.docx-wrapper { background: #1a1a1a !important; padding: 12px !important; box-sizing: border-box; }
-.docx-wrapper > section.docx { margin-bottom: 12px !important; box-shadow: 0 2px 12px rgba(0,0,0,.5) !important; }
+/* halaman PDF putih di atas latar gelap, selebar layar (lebar berubah saat zoom) */
+.pages { padding: 8px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: 100%; margin: 0 auto; }
+.page { background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.page canvas { display: block; width: 100%; height: 100%; }
+.zoombar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(20,20,20,.88); box-shadow: 0 4px 16px rgba(0,0,0,.5); z-index: 2; }
+.zoombar button { font: inherit; font-size: 15px; color: #ececec; background: none; border: 0; border-radius: 999px; min-width: 40px; height: 34px; padding: 0 10px; cursor: pointer; }
+.zoombar button:hover { background: #333; }
+.clickable { cursor: zoom-in; }
+/* di lembar kerja bilah zoom di atas tab sheet */
+body:has(.xl) .zoombar { bottom: 58px; }
 
-/* pptx: slide disusun ke bawah */
-.pptx { padding: 8px; }
-.pptx .pptx-preview-wrapper { background: transparent !important; height: auto !important; overflow: visible !important; }
-.pptx .pptx-preview-slide-wrapper { margin: 0 auto 8px !important; box-shadow: 0 2px 12px rgba(0,0,0,.5); }
+/* lembar kerja: kisi putih seperti Excel, tab sheet di bawah */
+.xl { display: flex; flex-direction: column; height: 100vh; }
+.xl .grid { flex: 1; overflow: auto; background: #fff; }
+.xl table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font: 14.67px/1.25 Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; }
+.xl td { border-right: 1px solid #e1e1e1; border-bottom: 1px solid #e1e1e1; padding: 0 3px; height: 20px; white-space: nowrap; overflow: hidden; vertical-align: bottom; box-sizing: border-box; }
+.xl td[data-ov] { overflow: visible; }
+.xl td .ov { overflow: hidden; }
+.xl th { background: #f3f3f3; color: #555; font: 12px/20px system-ui, sans-serif; font-weight: 400; border-right: 1px solid #d4d4d4; border-bottom: 1px solid #d4d4d4; padding: 0 4px; position: sticky; top: 0; z-index: 2; }
+.xl th.rn { left: 0; top: auto; z-index: 1; text-align: center; }
+.xl th.corner { left: 0; z-index: 3; }
+.xl .rn-col { width: 42px; }
+.xl .note { margin: 0; padding: 4px 10px; font-size: 12.5px; color: #fbbf24; flex: none; }
+.xl .note:empty { display: none; }
+.xl .tabs[hidden] { display: none; }
+.xl .tabs { display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; flex: none; border-top: 1px solid #333; background: #1f1f1f; }
+.xl .tabs button { font: inherit; font-size: 13px; color: #a3a3a3; background: #262626; border: 1px solid #333; border-radius: 6px; padding: 4px 12px; white-space: nowrap; cursor: pointer; }
+.xl .tabs button.on { color: #ececec; border-color: #d97757; }
 
-/* xlsx: tab sheet di atas, tabel bisa digeser ke dua arah */
-.xlsx { display: flex; flex-direction: column; height: 100vh; }
-.xlsx .tabs[hidden] { display: none; }
-.xlsx .tabs { display: flex; gap: 6px; padding: 8px; overflow-x: auto; flex: none; border-bottom: 1px solid #333; }
-.xlsx .tabs button { font: inherit; font-size: 13px; color: #a3a3a3; background: #262626; border: 1px solid #333; border-radius: 8px; padding: 5px 12px; white-space: nowrap; cursor: pointer; }
-.xlsx .tabs button.on { color: #ececec; border-color: #d97757; }
-.xlsx .note { margin: 0; padding: 6px 10px; font-size: 12.5px; color: #fbbf24; flex: none; }
-.xlsx .note:empty { display: none; }
-.xlsx .sheet { flex: 1; overflow: auto; }
-.xlsx table { border-collapse: collapse; font-size: 13px; }
-.xlsx td { border: 1px solid #333; padding: 4px 8px; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
-.xlsx tr:first-child td { background: #262626; font-weight: 600; position: sticky; top: 0; }
+/* berkas teks: nomor baris di kiri, tidak dibungkus (geser ke samping untuk baris panjang) */
+.text .note { margin: 0; padding: 6px 12px; font-size: 12.5px; color: #fbbf24; }
+.text .code { display: flex; align-items: flex-start; min-width: max-content; font: 12.5px/1.55 ui-monospace, 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, monospace; }
+.text pre { margin: 0; padding: 10px 14px 24px; font: inherit; white-space: pre; tab-size: 4; }
+.text .gutter { position: sticky; left: 0; color: #5c5c5c; text-align: right; padding-right: 10px; background: #1a1a1a; border-right: 1px solid #2a2a2a; user-select: none; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-doctag { color: #ff7b72; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-tag { color: #a5d6ff; }
+.hljs-title, .hljs-title.function_, .hljs-section { color: #d2a8ff; }
+.hljs-title.class_, .hljs-type, .hljs-name, .hljs-selector-id, .hljs-selector-class { color: #ffa657; }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-meta, .hljs-property { color: #79c0ff; }
+.hljs-comment, .hljs-quote { color: #8b949e; font-style: italic; }
+.hljs-deletion { color: #ffa198; }
+.hljs-bullet, .hljs-link { color: #f2cc60; }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }

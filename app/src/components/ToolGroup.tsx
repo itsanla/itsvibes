@@ -1,50 +1,16 @@
-import { useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
-import type { ChatItem } from '../../../shared/protocol'
+import * as Clipboard from 'expo-clipboard'
+import { type ReactNode, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useClient } from '../lib/client'
+import type { Tool, ToolResult } from '../lib/group'
+import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { C, mono } from '../lib/theme'
+import { BrowserCard } from './BrowserSheet'
 import { LinkedText } from './FileViewer'
 import Icon from './Icon'
 import Sheet from './Sheet'
 
-type Tool = Extract<ChatItem, { k: 'tool' }>
-type Result = Extract<ChatItem, { k: 'tool_result' }>
-
-interface Kind { icon: string; noun: string; doing: string; done: string; file?: boolean }
-
-// pengelompokan dan kata kerja seperti di aplikasi Claude ("2 perintah dijalankan, 1 file diedit")
-function kindOf(name: string): Kind {
-  if (/^(Bash|BashOutput|KillShell|KillBash|PowerShell)$/.test(name)) return { icon: 'terminal', noun: 'perintah dijalankan', doing: 'Menjalankan', done: 'Selesai menjalankan' }
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return { icon: 'pencil', noun: 'file diedit', doing: 'Mengedit', done: 'Selesai mengedit', file: true }
-  if (name === 'Read') return { icon: 'file', noun: 'file dibaca', doing: 'Membaca', done: 'Selesai membaca', file: true }
-  if (/^(Grep|Glob|LS)$/.test(name)) return { icon: 'search', noun: 'pencarian', doing: 'Mencari', done: 'Selesai mencari' }
-  if (name === 'WebSearch') return { icon: 'globe', noun: 'penelusuran web', doing: 'Mencari di web', done: 'Selesai mencari di web' }
-  if (name === 'WebFetch') return { icon: 'globe', noun: 'halaman dibuka', doing: 'Membuka', done: 'Selesai membuka' }
-  if (/^(Task|Agent)$/.test(name)) return { icon: 'agent', noun: 'agen dijalankan', doing: 'Menjalankan agen', done: 'Agen selesai' }
-  if (/^(TodoWrite|TaskCreate|TaskUpdate)$/.test(name)) return { icon: 'list', noun: 'daftar tugas diperbarui', doing: 'Memperbarui tugas', done: 'Daftar tugas diperbarui' }
-  if (name === 'Skill') return { icon: 'agent', noun: 'skill dimuat', doing: 'Memuat skill', done: 'Skill dimuat' }
-  return { icon: 'tool', noun: name.startsWith('mcp__') ? 'alat MCP dipakai' : 'alat dipakai', doing: 'Memakai', done: 'Selesai memakai' }
-}
-
-const base = (p: string) => p.split('/').filter(Boolean).pop() ?? p
-const label = (t: Tool) => {
-  const k = kindOf(t.name)
-  if (k.file && t.summary.includes('/')) return base(t.summary)
-  if (t.name === 'WebFetch') return t.summary.replace(/^https?:\/\//, '').split('/')[0]
-  if (t.name.startsWith('mcp__')) return `${t.name.split('__').slice(1).join(' · ')}`
-  return t.summary
-}
-
-export function summarize(tools: Tool[]): string {
-  const counts = new Map<string, number>()
-  for (const t of tools) {
-    const n = kindOf(t.name).noun
-    counts.set(n, (counts.get(n) ?? 0) + 1)
-  }
-  const text = [...counts].map(([n, c]) => `${c} ${n}`).join(', ')
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-function Diff({ t }: { t: Tool }) {
+function DiffCount({ t }: { t: Tool }) {
   if (t.added === undefined && t.removed === undefined) return null
   return (
     <View style={s.diff}>
@@ -54,42 +20,85 @@ function Diff({ t }: { t: Tool }) {
   )
 }
 
-function Step({ t, r, last, running }: { t: Tool; r?: Result; last: boolean; running: boolean }) {
+// kotak kode dengan label (perintah, masukan, keluaran, galat) dan tombol salin, seperti CodeBlock di web
+function Box({ label, text, err, children }: { label: string; text: string; err?: boolean; children?: ReactNode }) {
+  const c = useClient()
+  const [done, setDone] = useState(false)
+  return (
+    <View style={s.box}>
+      <View style={s.boxHead}>
+        <Text style={s.boxLabel}>{label}</Text>
+        <Pressable
+          hitSlop={10}
+          accessibilityLabel="Salin"
+          onPress={() => {
+            void Clipboard.setStringAsync(text)
+            c.showToast('Disalin')
+            setDone(true)
+            setTimeout(() => setDone(false), 1500)
+          }}
+        >
+          <Icon name={done ? 'check' : 'copy'} size={16} color={C.dim} />
+        </Pressable>
+      </View>
+      {children ?? <LinkedText text={text} style={[s.code, err && { color: C.err }]} />}
+    </View>
+  )
+}
+
+// Edit/Write: baris lama merah, baris baru hijau; digeser ke samping untuk baris panjang
+function DiffBox({ del, add }: { del: string; add: string }) {
+  return (
+    <Box label="perubahan" text={add}>
+      <ScrollView horizontal nestedScrollEnabled>
+        <View>
+          {del ? del.split('\n').map((l, i) => <Text key={`d${i}`} style={[s.dl, s.dlDel]}>{`- ${l}`}</Text>) : null}
+          {add.split('\n').map((l, i) => <Text key={`a${i}`} style={[s.dl, s.dlAdd]}>{`+ ${l}`}</Text>)}
+        </View>
+      </ScrollView>
+    </Box>
+  )
+}
+
+function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean; running: boolean }) {
   const [open, setOpen] = useState(false)
   const k = kindOf(t.name)
-  const failed = r?.isError
+  const failed = !!r?.isError
   const pending = !r && running
+  const edit = open ? parseEdit(t) : null
   return (
     <View style={s.step}>
       <View style={s.rail}>
         <Icon name={k.icon} size={22} color={failed ? C.err : C.dim} />
         {!last ? <View style={s.railLine} /> : null}
       </View>
-      <Pressable style={s.stepBody} onPress={() => setOpen(!open)}>
-        <View style={s.stepHead}>
+      <View style={s.stepBody}>
+        <Pressable style={s.stepHead} onPress={() => setOpen(!open)}>
           <Text style={[s.verb, failed && { color: C.err }]}>{failed ? 'Gagal' : pending ? k.doing : k.done}</Text>
-          <Text style={[s.target, k.file && { fontFamily: mono }]} numberOfLines={open ? undefined : 1}>{label(t)}</Text>
-          <Diff t={t} />
+          <Text style={[s.target, k.file && { fontFamily: mono }]} numberOfLines={open ? undefined : 1}>{toolLabel(t)}</Text>
+          <DiffCount t={t} />
           {pending ? <ActivityIndicator size="small" color={C.accent} /> : null}
-        </View>
+        </Pressable>
         {open ? (
           <>
-            <LinkedText text={t.detail ?? t.input} style={s.code} />
-            {r ? <LinkedText text={r.text || '(tanpa keluaran)'} style={[s.code, r.isError && { color: C.err }]} /> : null}
+            {edit ? <DiffBox del={edit.del} add={edit.add} /> : <Box label={/^(Bash|PowerShell)$/.test(t.name) ? 'perintah' : 'masukan'} text={t.detail ?? t.input} />}
+            {r ? <Box label={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed} /> : pending ? <Text style={s.wait}>Menunggu keluaran…</Text> : null}
           </>
         ) : null}
-      </Pressable>
+      </View>
     </View>
   )
 }
 
 // satu baris ringkasan di percakapan; ketuk untuk membuka linimasa langkah di bottom sheet
-export default function ToolGroup({ tools, results, running }: { tools: Tool[]; results: Map<string, Result>; running: boolean }) {
+export default function ToolGroup({ tools, results, running, sessionId }: { tools: Tool[]; results: Map<string, ToolResult>; running: boolean; sessionId?: string }) {
   const [open, setOpen] = useState(false)
   const busy = running && tools.some(t => !results.has(t.id))
   const title = summarize(tools)
+  const browserTools = tools.filter(t => isBrowserTool(t.name))
   return (
     <>
+      {browserTools.length ? <BrowserCard sessionId={sessionId} busy={busy} last={toolLabel(browserTools[browserTools.length - 1])} /> : null}
       <Pressable style={s.row} onPress={() => setOpen(true)}>
         {busy ? <ActivityIndicator size="small" color={C.accent} /> : null}
         <Text style={s.rowText} numberOfLines={1}>{title}</Text>
@@ -114,5 +123,12 @@ const s = StyleSheet.create({
   target: { color: C.dim, fontSize: 15, flexShrink: 1 },
   diff: { flexDirection: 'row', borderRadius: 6, overflow: 'hidden' },
   diffText: { fontSize: 13, fontWeight: '700', paddingHorizontal: 6, paddingVertical: 2 },
-  code: { color: C.dim, fontFamily: mono, fontSize: 12, marginTop: 8, backgroundColor: C.code, padding: 10, borderRadius: 8 },
+  box: { marginTop: 8, backgroundColor: C.code, borderRadius: 8, overflow: 'hidden' },
+  boxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingTop: 7 },
+  boxLabel: { color: C.faint, fontSize: 11.5 },
+  code: { color: C.dim, fontFamily: mono, fontSize: 12, padding: 10, paddingTop: 6 },
+  dl: { fontFamily: mono, fontSize: 12, paddingHorizontal: 10, lineHeight: 18 },
+  dlDel: { color: '#ffa198', backgroundColor: C.delRed },
+  dlAdd: { color: '#aff5b4', backgroundColor: C.addGreen },
+  wait: { color: C.dim, fontSize: 13, marginTop: 8 },
 })

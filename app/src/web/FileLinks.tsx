@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { useClient } from '../lib/client'
-import { isOffice, splitPaths } from '../lib/filepaths'
+import { canPreview, isImage, splitPaths } from '../lib/filepaths'
 import { ZoomableImg } from './Lightbox'
 import { Drawer, I } from './ui'
 
@@ -35,17 +35,28 @@ export function Linkified({ text }: { text: string }) {
   return <>{parts.map((p, i) => (typeof p === 'string' ? p : <FileChip key={i} path={p.path} />))}</>
 }
 
-function FilePreview({ path, onClose }: { path: string; onClose: () => void }) {
+// juga dibuka dari pohon berkas di sidebar (mode Folder)
+export function FilePreview({ path, onClose }: { path: string; onClose: () => void }) {
   const cwd = useContext(FileCwd)
-  return isOffice(path) ? <DocPreview path={path} cwd={cwd} onClose={onClose} /> : <MediaPreview path={path} cwd={cwd} onClose={onClose} />
+  return isImage(path) ? <MediaPreview path={path} cwd={cwd} onClose={onClose} /> : <DocPreview path={path} cwd={cwd} onClose={onClose} />
 }
 
-// docx, pptx, xlsx: penampil /viewer.html (folder viewer/) di dalam drawer, berkas dibaca ulang setiap dibuka
+// pdf, docx, pptx, xlsx, dan berkas teks: penampil /viewer.html (folder viewer/) di dalam drawer, berkas dibaca ulang setiap dibuka.
+// Klik halaman pdf/docx/pptx membuka layar penuh (penampil mengirim pesan 'open').
 function DocPreview({ path, cwd, onClose }: { path: string; cwd?: string; onClose: () => void }) {
   const c = useClient()
   const [url] = useState(() => c.viewerUrl(path, cwd))
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [full, setFull] = useState(false)
   const name = path.split('/').pop() ?? path
   const [err, setErr] = useState('')
+  useEffect(() => {
+    const msg = (e: MessageEvent) => {
+      if (e.source === frame.current?.contentWindow && e.data?.iv === 'open') setFull(true)
+    }
+    window.addEventListener('message', msg)
+    return () => window.removeEventListener('message', msg)
+  }, [])
   const download = () => {
     setErr('')
     c.fetchFile(path, cwd).then(
@@ -60,14 +71,44 @@ function DocPreview({ path, cwd, onClose }: { path: string; cwd?: string; onClos
     )
   }
   return (
-    <Drawer title={name} sub={path} onClose={onClose} wide>
+    <Drawer title={name} sub={path} onClose={onClose} wide half>
       <div className="iv-file-bar">
         <a href={url} target="_blank" rel="noreferrer"><I n="file" s={14} /> Buka di tab baru</a>
-        <a href="#" onClick={e => { e.preventDefault(); download() }}>Unduh</a>
+        {canPreview(path) ? <a href="#" onClick={e => { e.preventDefault(); download() }}>Unduh</a> : null}
       </div>
       {err ? <div className="iv-sys">{err}</div> : null}
-      <iframe className="iv-file-doc" src={url} title={name} />
+      <iframe ref={frame} className="iv-file-doc" src={url} title={name} />
+      {full ? createPortal(<DocFull url={c.viewerUrl(path, cwd, true)} title={name} onClose={() => setFull(false)} />, document.body) : null}
     </Drawer>
+  )
+}
+
+// dokumen layar penuh di tengah layar: ctrl + roda atau cubit trackpad untuk zoom (ditangani penampil), Esc menutup
+function DocFull({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  useEffect(() => {
+    // fase capture: Esc hanya menutup layar penuh, drawer di belakangnya tetap terbuka
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      onClose()
+    }
+    // Esc saat fokus di dalam penampil dikirim lewat pesan 'close'
+    const msg = (e: MessageEvent) => {
+      if (e.source === frame.current?.contentWindow && e.data?.iv === 'close') onClose()
+    }
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('message', msg)
+    return () => {
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('message', msg)
+    }
+  }, [onClose])
+  return (
+    <div className="iv-docfull" role="dialog" aria-label={title}>
+      <iframe ref={frame} src={url} title={title} onLoad={() => frame.current?.contentWindow?.focus()} />
+      <button className="iv-lightbox-close iv-icon-btn" onClick={onClose} aria-label="Tutup"><I n="close" /></button>
+    </div>
   )
 }
 
@@ -91,16 +132,15 @@ function MediaPreview({ path, cwd, onClose }: { path: string; cwd?: string; onCl
       if (url) URL.revokeObjectURL(url)
     }
   }, [c, path, cwd])
-  const pdf = f?.type === 'application/pdf'
   return (
-    <Drawer title={f?.name ?? path.split('/').pop() ?? path} sub={path} onClose={onClose} wide>
+    <Drawer title={f?.name ?? path.split('/').pop() ?? path} sub={path} onClose={onClose} wide half>
       {err ? <div className="iv-sys">{err}</div> : !f ? <div className="iv-wait"><span className="iv-spin" /> Memuat…</div> : (
         <>
           <div className="iv-file-bar">
             <a href={f.url} target="_blank" rel="noreferrer"><I n="file" s={14} /> Buka di tab baru</a>
             <a href={f.url} download={f.name}>Unduh</a>
           </div>
-          {pdf ? <iframe className="iv-file-pdf" src={f.url} title={f.name} /> : <ZoomableImg src={f.url} alt={f.name} />}
+          <ZoomableImg src={f.url} alt={f.name} />
         </>
       )}
     </Drawer>

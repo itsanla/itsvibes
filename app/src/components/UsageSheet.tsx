@@ -121,7 +121,7 @@ export default function UsageSheet({ visible, onClose, usage, loading, running, 
         <ContextCard ctx={usage.context} />
       ) : (
         <View style={[s.card, s.cardHead]}>
-          <Text style={s.cardSub}>{running ? 'Memuat konteks…' : 'Konteks terlihat saat sesi ini sedang berjalan. Kirim pesan untuk melanjutkannya.'}</Text>
+          <Text style={s.cardSub}>{running ? 'Memuat konteks…' : sessionId ? 'Konteks terlihat saat sesi ini sedang berjalan. Kirim pesan untuk melanjutkannya.' : 'Buka sesi yang sedang berjalan untuk melihat konteksnya.'}</Text>
         </View>
       )}
       {planLoading ? <Text style={s.cardSub}>Memuat kuota {label}… (akun yang belum aktif bisa butuh beberapa detik)</Text> : null}
@@ -138,7 +138,7 @@ export default function UsageSheet({ visible, onClose, usage, loading, running, 
           {plan.weekly.map(w => <PlanCard key={w.label} w={w} />)}
         </>
       ) : null}
-      {!usage && !loading ? <Text style={s.cardSub}>Belum ada data. Ketuk muat ulang.</Text> : null}
+      {!usage && !loading && sessionId ? <Text style={s.cardSub}>Belum ada data. Ketuk muat ulang.</Text> : null}
     </Sheet>
   )
 }

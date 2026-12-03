@@ -19,6 +19,10 @@ export default function Settings() {
   const [confirm, setConfirm] = useState(false)
   const [code, setCode] = useState<string | null>(null)
 
+  useEffect(() => {
+    void c.loadTerminal()
+  }, [c])
+
   const refresh = () => {
     setNs(Notifier?.status() ?? null)
     setBattery(Notifier?.isIgnoringBatteryOptimizations() ?? null)
@@ -68,6 +72,14 @@ export default function Settings() {
             <Btn label="Kecualikan dari penghemat baterai" onPress={() => Notifier?.requestIgnoreBatteryOptimizations()} />
           </>
         ) : !WEB && battery ? <Line label="Penghemat baterai" value="Sudah dikecualikan" /> : null}
+      </Section>
+
+      <Section title="Terminal">
+        <Text style={s.help}>
+          Terminal membuka shell sungguhan sebagai user server dari menu titik tiga folder di mode Folder. Berbeda dengan sesi Claude, shell ini tidak meminta izin dan tidak dibatasi folder. Nyalakan hanya kalau perlu; setiap pembukaan dicatat di server.
+        </Text>
+        <Line label="Status" value={c.terminalEnabled ? 'Aktif' : 'Mati'} />
+        <Btn label={c.terminalEnabled ? 'Matikan terminal' : 'Aktifkan terminal'} danger={!c.terminalEnabled} onPress={() => c.setTerminal(!c.terminalEnabled).catch(e => c.showToast(e instanceof Error ? e.message : String(e)))} />
       </Section>
 
       <Section title="Perangkat">

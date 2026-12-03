@@ -4,15 +4,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CLAUDE_BIN } from './config.ts'
-import { CLAUDE_DIR, PRODUK_DIR, prepareProduk, sourceEnv, sourceList, sourceReady } from './sources.ts'
+import { accountDir, extraAccounts, prepareAccount, sourceEnv, sourceList, sourceReady } from './sources.ts'
 import type { SourceId } from '../../shared/protocol.ts'
 
 // Gateway kredensial: Bima satu-satunya pemilik refresh token, mesin lain (laptop lewat `bclaude`) hanya menerima access token.
 // Refresh token Claude Code berotasi tiap diperbarui, jadi dua mesin yang memegangnya saling membatalkan. Di sini hanya
 // Claude Code milik Bima yang memperbaruinya; yang keluar dari server cuma access token (berlaku sekitar 8 jam).
 
-export type OauthSource = Exclude<SourceId, 'merapi'>
-export const OAUTH_SOURCES: OauthSource[] = ['personal', 'produk']
+export type OauthSource = SourceId
+export const oauthSources = (): OauthSource[] => ['personal', 'produk', ...extraAccounts().filter(a => a.type === 'claude').map(a => a.id)]
 
 // token yang dikirim ke klien minimal masih berlaku selama ini; lebih pendek dari itu, diperbarui dulu
 export const MIN_SERVE_MS = Number(process.env.ITSVIBES_GW_MIN_MIN ?? 60) * 60_000
@@ -37,7 +37,7 @@ interface Oauth {
   rateLimitTier?: string
 }
 
-const dirOf = (id: OauthSource) => (id === 'produk' ? PRODUK_DIR : CLAUDE_DIR)
+const dirOf = (id: OauthSource) => accountDir(id)
 const fileOf = (id: OauthSource) => path.join(dirOf(id), '.credentials.json')
 const short = (s: string) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 8)
 
@@ -160,7 +160,7 @@ export async function oauthFor(id: OauthSource): Promise<Oauth> {
   return p
 }
 
-const isOauth = (s: string | null): s is OauthSource => s === 'personal' || s === 'produk'
+const isOauth = (s: string | null): s is OauthSource => s !== null && oauthSources().includes(s)
 
 // Isi yang dikirim ke klien. Refresh token sengaja tidak pernah disertakan.
 export async function gatewayCredentials(source: string | null) {
@@ -180,12 +180,13 @@ export async function gatewayCredentials(source: string | null) {
     if (!sourceReady('merapi')) throw new GatewayError('Key Merapi belum ada di Bima', 409)
     return { source, kind: 'env' as const, env: sourceEnv('merapi') }
   }
-  throw new GatewayError('source harus personal, produk, atau merapi', 400)
+  throw new GatewayError('sumber tidak dikenal', 400)
 }
 
 export function gatewaySources() {
   return sourceList().map(s => {
     if (s.id === 'merapi') return { ...s, kind: 'env' as const }
+    if (s.type === 'grok') return { ...s, kind: 'grok' as const }
     const o = readOauth(s.id)
     return { ...s, kind: 'oauth' as const, plan: o?.subscriptionType ?? null, expiresInMin: o ? Math.round((o.expiresAt - Date.now()) / 60_000) : null }
   })
@@ -194,7 +195,7 @@ export function gatewaySources() {
 // Menjaga token tetap segar walau tidak ada yang meminta, dan menjaga refresh token tidak kedaluwarsa (berlaku sekitar 20 hari)
 export function startKeepalive() {
   const tick = async () => {
-    for (const id of OAUTH_SOURCES) {
+    for (const id of oauthSources()) {
       if (!readOauth(id)) continue
       try {
         await oauthFor(id)
@@ -210,12 +211,12 @@ export function startKeepalive() {
 // Memasang kredensial dari berkas ke Bima (mis. salinan login laptop). Dari saat ini Bima pemilik refresh token-nya:
 // login asal tidak boleh dipakai memperbarui lagi, karena rotasi akan membatalkan salinan di sini.
 export function importCredentials(id: string, from: string, force: boolean): string {
-  if (!isOauth(id)) throw new Error('sumber harus personal atau produk')
+  if (!isOauth(id)) throw new Error('sumber harus akun Claude (personal, produk, atau akun tambahan)')
   const text = fs.readFileSync(from, 'utf8')
   const o = parseOauth(text)
   if (!o?.refreshToken) throw new Error('berkas bukan .credentials.json Claude Code yang lengkap (accessToken, refreshToken, expiresAt)')
   if (o.refreshTokenExpiresAt && o.refreshTokenExpiresAt < Date.now()) throw new Error('refresh token di berkas itu sudah kedaluwarsa')
-  if (id === 'produk') prepareProduk()
+  if (id !== 'personal') prepareAccount(id)
   if (fs.existsSync(fileOf(id)) && !force) throw new Error(`${fileOf(id)} sudah ada; tambahkan --force untuk menimpa`)
   fs.mkdirSync(dirOf(id), { recursive: true, mode: 0o700 })
   writeAtomic(fileOf(id), text)

@@ -1,0 +1,222 @@
+import { router, useLocalSearchParams } from 'expo-router'
+import { useEffect, useState } from 'react'
+import type { CredGroup } from '../../../shared/protocol'
+import { useClient } from '../lib/client'
+import GoogleConnect from './GoogleConnect'
+import { PRESETS, setCreds, setRevealed, useCreds, varName } from './creds'
+import { I, copyText, setUI, useUI } from './ui'
+
+// Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
+// ke browser lewat tombol Tampilkan, setelah password halaman Cred benar; tanpa itu kolom yang sudah terisi kosong dan hanya
+// berubah kalau diketik ulang. Agen hanya melihat nama variabelnya (ODOO_PASSWORD, ...) dan memakainya lewat `itsvibes cred run`.
+
+interface Row { key: string; value: string; had: boolean }
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+export default function CredView() {
+  const c = useClient()
+  const ui = useUI()
+  const { list } = useCreds(c)
+  const { g } = useLocalSearchParams<{ g?: string; new?: string }>()
+  const group = g ? list?.find(x => x.name === g) : undefined
+  // nilai yang dibuka ditutup lagi begitu halaman Cred ditinggalkan
+  useEffect(() => () => setRevealed(null), [])
+  return (
+    <div className="iv-col">
+      <div className="iv-head">
+        {!ui.sidebarOpen ? <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: true })} title="Tampilkan sidebar (Ctrl+B)"><I n="sidebar" /></button> : null}
+        <span className="iv-head-title">{g ? g : 'Cred baru'}</span>
+        {g ? <span className="iv-pill ok"><I n="shield" s={13} /> Tersimpan di Bima</span> : null}
+      </div>
+      <div className="iv-fv-body">
+        {g && !list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
+        {g && list && !group ? <div className="iv-fv-note err">Grup &quot;{g}&quot; tidak ditemukan.</div> : null}
+        {group ? <RevealBar /> : null}
+        {!g || g.startsWith('google') ? <GoogleConnect key={g ?? 'baru'} group={g} /> : null}
+        {!g || group ? <CredForm key={g ?? 'baru'} group={group} /> : null}
+      </div>
+    </div>
+  )
+}
+
+// tombol Tampilkan: minta password halaman Cred (membuatnya kalau belum ada), lalu membuka nilai semua grup
+function RevealBar() {
+  const c = useClient()
+  const { revealed } = useCreds(c)
+  const [open, setOpen] = useState(false)
+  const [isSet, setIsSet] = useState<boolean | null>(null)
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const show = () => {
+    setOpen(true)
+    setErr('')
+    setIsSet(null)
+    c.credLock().then(l => setIsSet(l.set), e => setErr(errText(e)))
+  }
+  const close = () => {
+    setOpen(false)
+    setPw('')
+    setPw2('')
+    setErr('')
+  }
+  const creating = isSet === false
+  const submit = async () => {
+    if (creating && pw !== pw2) return setErr('Konfirmasi password tidak sama')
+    setBusy(true)
+    setErr('')
+    try {
+      if (creating) await c.setCredLock(pw)
+      setRevealed(await c.revealCreds(pw))
+      close()
+    } catch (e) {
+      setErr(errText(e))
+    }
+    setBusy(false)
+  }
+
+  if (revealed) {
+    return (
+      <div className="iv-cred-reveal">
+        <span className="iv-pill warn"><I n="eye" s={13} /> Nilai sedang ditampilkan</span>
+        <button className="iv-btn-mini" onClick={() => setRevealed(null)}>Sembunyikan</button>
+      </div>
+    )
+  }
+  if (!open) {
+    return (
+      <div className="iv-cred-reveal">
+        <button className="iv-btn-mini" onClick={show}><I n="eye" s={15} /> Tampilkan</button>
+      </div>
+    )
+  }
+  return (
+    <form className="iv-cred-reveal-form" onSubmit={e => { e.preventDefault(); if (isSet !== null && pw) void submit() }}>
+      <p className="iv-cred-hint">
+        {isSet === null ? 'Memeriksa…' : creating ? 'Buat password untuk halaman Cred. Password ini yang diminta setiap kali Anda menekan Tampilkan, dan tidak bisa dibaca agen.' : 'Masukkan password halaman Cred untuk menampilkan nilai kredensial.'}
+      </p>
+      <input className="iv-field" type="password" autoFocus autoComplete={creating ? 'new-password' : 'current-password'} value={pw} placeholder={creating ? 'Password baru (minimal 6 karakter)' : 'Password halaman Cred'} onChange={e => setPw(e.target.value)} />
+      {creating ? <input className="iv-field" type="password" autoComplete="new-password" value={pw2} placeholder="Ulangi password" onChange={e => setPw2(e.target.value)} /> : null}
+      {err ? <div className="iv-folder-err">{err}</div> : null}
+      <div className="iv-cred-actions">
+        <button type="submit" className="iv-btn-mini primary" disabled={busy || isSet === null || !pw}>{busy ? 'Memeriksa…' : creating ? 'Buat dan tampilkan' : 'Tampilkan'}</button>
+        <button type="button" className="iv-btn-mini" onClick={close}>Batal</button>
+      </div>
+    </form>
+  )
+}
+
+// formulir satu grup; dibuat ulang (key) tiap pindah grup supaya isian grup lain tidak terbawa
+function CredForm({ group }: { group?: CredGroup }) {
+  const c = useClient()
+  const { revealed } = useCreds(c)
+  // tanpa Tampilkan, nilai tersimpan tidak sampai ke sini: baris lama hanya penanda "sudah terisi"
+  const [name, setName] = useState(group?.name ?? '')
+  const [rows, setRows] = useState<Row[]>(() => (group ? group.fields.map(f => ({ key: f.key, value: '', had: true })) : [{ key: '', value: '', had: false }]))
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sure, setSure] = useState(false)
+  const g = group?.name
+
+  const preset = (p: (typeof PRESETS)[number]) => {
+    setName(n => n || p.name)
+    setRows(p.keys.map(key => ({ key, value: '', had: false })))
+  }
+  const setRow = (i: number, patch: Partial<Row>) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const clean = name.trim().toLowerCase()
+  const used = rows.filter(r => r.key.trim())
+  const ready = !!clean && used.length > 0 && used.every(r => r.had || r.value !== '')
+
+  const save = () => {
+    setBusy(true)
+    setErr('')
+    c.saveCred(clean, used.map(r => ({ key: r.key.trim(), value: r.value }))).then(
+      l => {
+        setCreds(l)
+        setBusy(false)
+        setRows(rs => rs.filter(r => r.key.trim()).map(r => ({ ...r, value: '', had: true })))
+        c.showToast('Tersimpan di Bima')
+        router.replace(`/cred?g=${encodeURIComponent(clean)}`)
+      },
+      e => {
+        setErr(errText(e))
+        setBusy(false)
+      },
+    )
+  }
+  const remove = () => {
+    if (!group) return
+    setBusy(true)
+    c.deleteCred(group.name).then(
+      l => {
+        setCreds(l)
+        setBusy(false)
+        c.showToast('Grup dihapus')
+        router.replace('/cred?new=1')
+      },
+      e => {
+        setErr(errText(e))
+        setBusy(false)
+      },
+    )
+  }
+
+  const vars = used.map(r => varName(clean || 'grup', r.key.trim()))
+  return (
+        <div className="iv-cred">
+          <p className="iv-cred-hint">Isi kredensial di sini, bukan di percakapan. Agen tidak membaca nilainya: ia hanya tahu nama variabel dan memakainya lewat <code>itsvibes cred run</code>, dan keluaran perintahnya disensor.</p>
+          {!g ? (
+            <div className="iv-cred-presets">
+              <span>Isi cepat</span>
+              {PRESETS.map(p => <button key={p.label} className="iv-btn-mini" onClick={() => preset(p)}>{p.label}</button>)}
+            </div>
+          ) : null}
+          <label className="iv-cred-label">Nama grup</label>
+          <input className="iv-field" value={name} readOnly={!!g} maxLength={32} placeholder="odoo" spellCheck={false} onChange={e => setName(e.target.value)} />
+          <label className="iv-cred-label">Isi</label>
+          {rows.map((r, i) => {
+            const open = r.had && g ? revealed?.[g]?.[r.key.toUpperCase()] : undefined
+            return (
+            <div key={i} className="iv-cred-row">
+              <input className="iv-field iv-cred-key" value={r.key} readOnly={r.had} placeholder="PASSWORD" spellCheck={false} maxLength={40} onChange={e => setRow(i, { key: e.target.value.toUpperCase() })} />
+              <input
+                className="iv-field iv-cred-val"
+                type={open !== undefined ? 'text' : 'password'}
+                autoComplete="new-password"
+                spellCheck={false}
+                value={r.value !== '' ? r.value : open ?? ''}
+                placeholder={r.had ? 'Tersimpan. Ketik untuk mengganti' : 'Nilai'}
+                onChange={e => setRow(i, { value: e.target.value })}
+              />
+              {open !== undefined ? <button className="iv-icon-btn" onClick={() => { copyText(r.value !== '' ? r.value : open); c.showToast('Disalin') }} title="Salin nilai"><I n="copy" s={15} /></button> : null}
+              <code className="iv-cred-var" title="Nama variabel untuk agen">{r.key.trim() ? `$${varName(clean || 'grup', r.key.trim())}` : ''}</code>
+              <button className="iv-icon-btn" onClick={() => setRows(rs => rs.filter((_, j) => j !== i))} title="Hapus baris"><I n="close" s={15} /></button>
+            </div>
+            )
+          })}
+          <div><button className="iv-btn-mini" onClick={() => setRows(rs => [...rs, { key: '', value: '', had: false }])}><I n="plus" s={15} w={2.2} /> Tambah baris</button></div>
+          {err ? <div className="iv-folder-err">{err}</div> : null}
+          <div className="iv-cred-actions">
+            <button className="iv-btn-mini primary" disabled={!ready || busy} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
+            {group ? (
+              sure
+                ? <><button className="iv-btn-mini" style={{ color: 'var(--err)' }} disabled={busy} onClick={remove}>Ya, hapus grup ini</button><button className="iv-btn-mini" onClick={() => setSure(false)}>Batal</button></>
+                : <button className="iv-btn-mini" onClick={() => setSure(true)}>Hapus grup</button>
+            ) : null}
+          </div>
+          {vars.length ? (
+            <div className="iv-cred-use">
+              <div className="iv-cred-label">Untuk agen</div>
+              <div className="iv-cred-chips">
+                {vars.map(v => <button key={v} className="iv-btn-mini" onClick={() => { copyText(`$${v}`); c.showToast('Disalin') }} title="Salin nama variabel"><code>${v}</code></button>)}
+              </div>
+              <p className="iv-cred-hint">Sebut saja tugasnya, misalnya &quot;cek COA saya di Odoo&quot;. Agen mencari nama variabel lewat <code>itsvibes cred list</code> lalu menjalankan:</p>
+              <pre className="iv-cred-code">{`itsvibes cred run -- <perintah>\nitsvibes cred run --use=${clean || 'grup'} 'curl -s "$${vars[0]}/..."'`}</pre>
+              <p className="iv-cred-hint">Sesi yang sudah berjalan sebelum fitur ini dipasang perlu dimulai ulang agar tahu cara memakainya.</p>
+            </div>
+          ) : null}
+        </div>
+  )
+}

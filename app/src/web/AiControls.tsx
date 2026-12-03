@@ -17,7 +17,7 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
   return (
     <>
       <div className="iv-qhead" style={{ margin: '0 0 6px' }}>Sumber AI</div>
-      <div className="iv-seg">
+      <div className="iv-seg iv-seg3">
         {s.sources.map(x => (
           <button key={x.id} className={`${x.id === shown ? 'on' : ''}${x.ready ? '' : ' off'}`} title={x.hint} onClick={() => (deferred ? onPick(x.id) : c.setSource(x.id))}>
             {x.label}{deferred && x.id === used ? <i className="iv-seg-dot" title="Sumber yang sedang dipakai" /> : null}

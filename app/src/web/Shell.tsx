@@ -1,12 +1,15 @@
-import { router, usePathname } from 'expo-router'
+import { router, useGlobalSearchParams, usePathname } from 'expo-router'
 import { type ReactNode, useEffect } from 'react'
 import { useClient } from '../lib/client'
 import { CSS } from './styles'
 import SettingsDialog from './SettingsDialog'
 import ShortcutsDialog from './ShortcutsDialog'
 import SearchOverlay from './SearchOverlay'
+import { loadLast, remember } from './last'
+import { loadProjects } from './project'
 import Sidebar, { newSession } from './Sidebar'
 import UsagePanel from './UsagePanel'
+import TerminalDrawer from './Terminal'
 import { getUI, setUI, useUI } from './ui'
 
 const typing = (t: EventTarget | null) => {
@@ -15,14 +18,17 @@ const typing = (t: EventTarget | null) => {
 }
 
 // Pintasan keyboard global. Sengaja hanya kombinasi yang boleh dicegat browser (Ctrl+N, Ctrl+T, Ctrl+W tidak bisa).
-function useHotkeys() {
+function useHotkeys(termCwd: string, termOn: boolean) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
       const k = e.key.toLowerCase()
-      if (mod && k === 'k') {
+      if (e.ctrlKey && e.key === '`' && termOn) {
         e.preventDefault()
-        setUI({ sidebarOpen: true })
+        setUI({ terminal: getUI().terminal === null ? termCwd : null })
+      } else if (mod && k === 'k') {
+        e.preventDefault()
+        setUI({ sidebarOpen: true, sideMode: 'sesi' })
         setTimeout(() => (document.getElementById('iv-search') as HTMLInputElement | null)?.focus(), 30)
       } else if (mod && e.shiftKey && k === 'o') {
         e.preventDefault()
@@ -43,14 +49,13 @@ function useHotkeys() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [termCwd, termOn])
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
   const c = useClient()
   const ui = useUI()
   const path = usePathname()
-  useHotkeys()
 
   // judul tab: jumlah permintaan yang menunggu, atau tanda sedang berjalan
   const runs = [...c.runs.values()]
@@ -62,6 +67,21 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.title = title
   }, [title])
+
+  // sesi dan folder terakhir dibuka diingat di Bima (khusus web), dipakai tab Sesi/Folder di sidebar
+  const folderPath = useGlobalSearchParams<{ path?: string }>().path
+  useHotkeys((path === '/folder' || path === '/code') && folderPath ? folderPath : '~', c.terminalEnabled)
+  const signedIn = c.ready && c.paired
+  useEffect(() => {
+    if (!signedIn) return
+    loadLast(c)
+    loadProjects(c)
+  }, [c, signedIn])
+  useEffect(() => {
+    if (!signedIn) return
+    if (activeId) remember(c, { chat: activeId })
+    else if (path === '/folder' && folderPath) remember(c, { folder: folderPath })
+  }, [c, signedIn, activeId, path, folderPath])
 
   const toast = c.toast
   // layar browser dibuka di tab sendiri: tanpa sidebar
@@ -80,6 +100,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               </div>
             ) : null}
             <div style={{ flex: 1, display: 'flex', minHeight: 0, minWidth: 0 }}>{children}</div>
+            {ui.terminal !== null && c.terminalEnabled && c.paired ? <TerminalDrawer cwd={ui.terminal} /> : null}
           </main>
         </div>
       )}

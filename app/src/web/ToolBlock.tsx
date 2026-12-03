@@ -2,24 +2,9 @@ import { useState } from 'react'
 import type { Tool, ToolResult } from '../lib/group'
 import { useEffect } from 'react'
 import { useClient } from '../lib/client'
-import { isBrowserTool, kindOf, summarize, toolLabel } from '../lib/tools'
+import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { CodeBlock } from './Markdown'
 import { Drawer, I } from './ui'
-
-// Edit/Write dengan input utuh (belum terpotong) ditampilkan sebagai diff merah/hijau
-function parseEdit(t: Tool): { path?: string; del: string; add: string } | null {
-  if (!/^(Edit|Write)$/.test(t.name)) return null
-  try {
-    const j = JSON.parse(t.input) as Record<string, unknown>
-    if (t.name === 'Edit' && typeof j.old_string === 'string' && typeof j.new_string === 'string') {
-      return { path: String(j.file_path ?? ''), del: j.old_string, add: j.new_string }
-    }
-    if (t.name === 'Write' && typeof j.content === 'string') return { path: String(j.file_path ?? ''), del: '', add: j.content }
-  } catch {
-    // input terpotong: tampil sebagai teks biasa
-  }
-  return null
-}
 
 function Diff({ del, add }: { del: string; add: string }) {
   return (

@@ -4,7 +4,7 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, GoogleStatus, TreeListing, TreeSearch } from '../../../shared/protocol'
 
 // Satu koneksi WebSocket ke itsvibes-server untuk seluruh aplikasi. Layar membaca state lewat useClient().
 
@@ -47,6 +47,7 @@ class Client {
   usageLoading = false
   planBy = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang dilihat di panel penggunaan
   settings: AiSettings | null = null
+  terminalEnabled = false // terminal di drawer, dinyalakan di Pengaturan (bawaan mati di server)
   plan: PlanInfo | null = null // kuota sumber aktif, diperbarui server secara berkala
   tokens = new Map<string, number>() // token konteks per sesi, diperbarui selama Claude menjawab
   toast: string | null = null
@@ -95,6 +96,16 @@ class Client {
     } catch {
       // penyimpanan aman kosong atau rusak: anggap belum dipasangkan
     }
+    // web yang dibuka aplikasi Android di WebView (layar browser): token ikut lewat fragmen #token=, tidak pernah dikirim ke server
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const handed = new URLSearchParams(window.location.hash.slice(1)).get('token')
+      if (handed) {
+        this.url = DEFAULT_URL
+        this.token = handed
+        await storage.set(KEY, JSON.stringify({ url: this.url, token: handed })).catch(() => undefined)
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      }
+    }
     this.ready = true
     this.changed()
     AppState.addEventListener('change', s => {
@@ -110,6 +121,7 @@ class Client {
       // hanya dinyalakan lagi kalau memang aktif; kalau Aan mematikannya lewat tombol Notif, tetap mati
       if (Notifier?.status().enabled) void this.startNotifier()
       void this.refreshSessions()
+      void this.loadTerminal()
     }
   }
 
@@ -180,16 +192,19 @@ class Client {
     this.changed()
   }
 
-  private async api<T>(path: string, method = 'GET'): Promise<T> {
+  // error membawa status HTTP, supaya pemanggil bisa membedakan 404 (server lama yang belum punya endpoint) dari error lain
+  private async api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     await this.init()
     if (!this.token) throw new Error('Belum dipasangkan dengan Bima')
-    const res = await fetch(this.url + path, { method, headers: { authorization: `Bearer ${this.token}` } })
+    const headers: Record<string, string> = { authorization: `Bearer ${this.token}` }
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    const res = await fetch(this.url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
     if (res.status === 401) {
       this.conn = 'unauthorized'
       this.changed()
       throw new Error('Token tidak berlaku lagi, pasangkan ulang perangkat ini')
     }
-    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`)
+    if (!res.ok) throw Object.assign(new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`), { status: res.status })
     return (await res.json()) as T
   }
 
@@ -219,20 +234,17 @@ class Client {
     return { url: URL.createObjectURL(blob), type: blob.type, name }
   }
 
-  // versi native (tanpa URL.createObjectURL): gambar jadi data URI; PDF dibuka lewat tautan ber-token di browser HP
-  fileUrl(path: string, cwd?: string): string {
-    const q = new URLSearchParams({ path, token: this.token })
-    if (cwd) q.set('cwd', cwd)
-    return `${this.url}/api/file?${q}`
-  }
 
-  // penampil docx/pptx/xlsx (/viewer.html di Bima); token lewat fragmen #, jadi tidak terkirim ke server atau tercatat di log proxy
-  viewerUrl(path: string, cwd?: string): string {
+  // penampil pdf/docx/pptx/xlsx (/viewer.html di Bima); token lewat fragmen #, jadi tidak terkirim ke server atau tercatat di log proxy.
+  // full: tampilan layar penuh dengan bilah zoom
+  viewerUrl(path: string, cwd?: string, full = false): string {
     const q = new URLSearchParams({ path, token: this.token })
     if (cwd) q.set('cwd', cwd)
+    if (full) q.set('full', '1')
     return `${this.url}/viewer.html#${q}`
   }
 
+  // versi native (tanpa URL.createObjectURL): gambar jadi data URI
   async fetchFileData(path: string, cwd?: string): Promise<{ uri: string; name: string }> {
     await this.init()
     if (!this.token) throw new Error('Belum dipasangkan dengan Bima')
@@ -292,6 +304,116 @@ class Client {
 
   cwds() {
     return this.api<string[]>('/api/cwds')
+  }
+
+  // ---------- mode Folder (sidebar web): pintasan tersimpan di Bima, pohon dimuat satu folder per permintaan ----------
+
+  folders() {
+    return this.api<FolderShortcut[]>('/api/folders')
+  }
+  addFolder(path: string, label?: string) {
+    return this.api<FolderShortcut[]>('/api/folders', 'POST', { path, label })
+  }
+  renameFolder(id: string, label: string) {
+    return this.api<FolderShortcut[]>(`/api/folders/${id}`, 'PATCH', { label })
+  }
+  orderFolders(ids: string[]) {
+    return this.api<FolderShortcut[]>('/api/folders/order', 'PUT', { ids })
+  }
+  removeFolder(id: string) {
+    return this.api<FolderShortcut[]>(`/api/folders/${id}`, 'DELETE')
+  }
+  // sesi dan folder terakhir dibuka di perangkat ini, disimpan di Bima (device: web atau mobile)
+  getLast(device: 'web' | 'mobile') {
+    return this.api<{ chat?: string; folder?: string }>(`/api/last?device=${device}`)
+  }
+  setLast(device: 'web' | 'mobile', last: { chat?: string; folder?: string }) {
+    return this.api<{ chat?: string; folder?: string }>('/api/last', 'PUT', { device, ...last })
+  }
+  // path project yang dihubungkan ke sesi (tombol Project di kolom ketik)
+  projects() {
+    return this.api<Record<string, string>>('/api/projects')
+  }
+  setProject(session: string, path: string | null) {
+    return this.api<Record<string, string>>('/api/projects', 'PUT', { session, path })
+  }
+  // halaman Cred: daftar grup dan variabelnya; nilai hanya dikirim saat disimpan, tidak pernah dibaca balik
+  creds() {
+    return this.api<CredGroup[]>('/api/creds')
+  }
+  saveCred(name: string, fields: { key: string; value?: string }[]) {
+    return this.api<CredGroup[]>(`/api/creds/${encodeURIComponent(name)}`, 'PUT', { fields })
+  }
+  deleteCred(name: string) {
+    return this.api<CredGroup[]>(`/api/creds/${encodeURIComponent(name)}`, 'DELETE')
+  }
+  // tombol Tampilkan: status password halaman Cred, membuatnya (sekali), dan membuka nilai tersimpan
+  credLock() {
+    return this.api<{ set: boolean }>('/api/cred-lock')
+  }
+  setCredLock(password: string) {
+    return this.api<{ set: boolean }>('/api/cred-lock', 'POST', { password })
+  }
+  revealCreds(password: string) {
+    return this.api<CredReveal[]>('/api/cred-reveal', 'POST', { password })
+  }
+  // setup OAuth2 Google: status, unggah berkas client, alamat login, dan tukar kode (nilai rahasia tidak pernah dikirim balik)
+  googleStatus(name: string) {
+    return this.api<GoogleStatus>(`/api/google?name=${encodeURIComponent(name)}`)
+  }
+  googleClient(name: string, json: string) {
+    return this.api<GoogleStatus>('/api/google/client', 'POST', { name, json })
+  }
+  googleAuthUrl(name: string) {
+    return this.api<{ url: string; redirect: string }>('/api/google/auth-url', 'POST', { name })
+  }
+  googleExchange(name: string, pasted: string) {
+    return this.api<GoogleStatus>('/api/google/exchange', 'POST', { name, pasted })
+  }
+  // terminal: status nyala/mati di server (server lama tanpa endpoint = mati)
+  async loadTerminal() {
+    try {
+      this.terminalEnabled = (await this.api<{ enabled: boolean }>('/api/terminal')).enabled
+    } catch {
+      this.terminalEnabled = false
+    }
+    this.changed()
+  }
+  async setTerminal(enabled: boolean) {
+    this.terminalEnabled = (await this.api<{ enabled: boolean }>('/api/terminal', 'POST', { enabled })).enabled
+    this.changed()
+  }
+  // halaman terminal (/terminal.html di Bima); token lewat fragmen #. keys: baris tombol Esc/Ctrl/Tab/panah untuk HP
+  terminalUrl(id: string, cwd: string, keys = false): string {
+    const q = new URLSearchParams({ token: this.token, id, cwd })
+    if (keys) q.set('keys', '1')
+    return `${this.url}/terminal.html#${q}`
+  }
+  // layar browser bersama (halaman web /browser) untuk WebView aplikasi Android; token lewat fragmen #
+  browserUrl(sessionId?: string): string {
+    return `${this.url}/browser${sessionId ? `?s=${encodeURIComponent(sessionId)}` : ''}#${new URLSearchParams({ token: this.token })}`
+  }
+  // editor berkas teks (/editor.html di Bima)
+  editorUrl(path: string, keys = false): string {
+    const q = new URLSearchParams({ token: this.token, path })
+    if (keys) q.set('keys', '1')
+    return `${this.url}/editor.html#${q}`
+  }
+  // isi berkas teks untuk tampilan kode (maks 2 MB dari server); berkas biner ditolak server dengan status 415
+  async readText(path: string): Promise<{ text: string; truncated: boolean }> {
+    await this.init()
+    if (!this.token) throw new Error('Belum dipasangkan dengan Bima')
+    const res = await fetch(`${this.url}/api/text?${new URLSearchParams({ path })}`, { headers: { authorization: `Bearer ${this.token}` } })
+    if (!res.ok) throw Object.assign(new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`), { status: res.status })
+    return { text: await res.text(), truncated: res.headers.get('x-truncated') === '1' }
+  }
+  // pencarian berkas di dalam folder beserta anak-anaknya
+  searchTree(path: string, q: string, all: boolean) {
+    return this.api<TreeSearch>(`/api/tree/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}${all ? '&all=1' : ''}`)
+  }
+  // fresh: tombol muat ulang, status git dibaca ulang
+  tree(path: string, all: boolean, fresh = false) {
+    return this.api<TreeListing>(`/api/tree?path=${encodeURIComponent(path)}${all ? '&all=1' : ''}${fresh ? '&fresh=1' : ''}`)
   }
 
   // kode pairing 6 digit untuk memasangkan perangkat lain (misalnya browser) tanpa membuka terminal Bima

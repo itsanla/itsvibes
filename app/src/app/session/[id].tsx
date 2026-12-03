@@ -5,6 +5,7 @@ import { ActivityIndicator, BackHandler, FlatList, Pressable, StyleSheet, Text, 
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ChatItem } from '../../../../shared/protocol'
+import { AgentSheet } from '../../components/AgentBadge'
 import { AttachSheet, useAttachments } from '../../components/Attachments'
 import { useDraftText } from '../../lib/drafts'
 import { drawer, lastSession } from '../../lib/drawer'
@@ -15,6 +16,7 @@ import Composer from '../../components/Composer'
 import Icon, { ContextRing } from '../../components/Icon'
 import Markdown from '../../components/Markdown'
 import ModelSheet, { modelLabel } from '../../components/ModelSheet'
+import ProjectSheet from '../../components/ProjectSheet'
 import RequestCard from '../../components/RequestCard'
 import Sheet, { Group, Row, SectionLabel } from '../../components/Sheet'
 import ToolGroup from '../../components/ToolGroup'
@@ -23,6 +25,8 @@ import { useClient } from '../../lib/client'
 import { COLUMN, useWide } from '../../lib/layout'
 import { MODES, STATUS, liveLine } from '../../lib/format'
 import { modelsFor } from '../../lib/models'
+import { useProjects } from '../../lib/projects'
+import { openCode } from '../../lib/side'
 import { browserActive } from '../../lib/tools'
 import { C } from '../../lib/theme'
 
@@ -58,6 +62,9 @@ export default function SessionScreen() {
   const [menu, setMenu] = useState(false)
   const [modelOpen, setModelOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
+  const [linking, setLinking] = useState(false)
+  const [agentsOpen, setAgentsOpen] = useState(false)
+  const project = useProjects()[id]
   const [switchTo, setSwitchTo] = useState<string | null>(null) // model yang menunggu konfirmasi ganti saat Claude bekerja
   const att = useAttachments(id)
   // percakapan ini jadi layar awal berikutnya kali aplikasi dibuka (daftar sesi ada di sidebar ☰)
@@ -191,6 +198,11 @@ export default function SessionScreen() {
             {st.label || 'Tidak berjalan'}{c.conn !== 'online' ? ' · offline' : ''}
           </Text>
         </View>
+        {project ? (
+          <Pressable onPress={() => openCode(project)} hitSlop={10} style={s.headerBtn} accessibilityLabel={`Buka project sebagai kode: ${project}`}>
+            <Icon name="folder" size={21} color={C.accent} />
+          </Pressable>
+        ) : null}
         <Pressable onPress={openUsage} hitSlop={10} style={[s.headerBtn, s.live]}>
           <Text style={s.liveText} numberOfLines={1}>{liveLine(c.plan, c.tokens.get(id))}</Text>
           <ContextRing percent={usage?.context?.percentage ?? null} />
@@ -226,7 +238,7 @@ export default function SessionScreen() {
         }}
         keyExtractor={n => (n.kind === 'tools' ? n.tools[0].id : n.item.id)}
         renderItem={({ item: node }) =>
-          node.kind === 'tools' ? <ToolGroup tools={node.tools} results={results} running={busy} /> : (() => {
+          node.kind === 'tools' ? <ToolGroup tools={node.tools} results={results} running={busy} sessionId={id} /> : (() => {
             const marked = mark?.session === id && mark.item === node.item.id
             return <ChatRow item={node.item} sessionId={id} showTimes={c.showTimes(id)} mark={marked ? mark.q : undefined} onMarkLayout={marked ? onMarkLayout : undefined} />
           })()
@@ -320,6 +332,9 @@ export default function SessionScreen() {
         )}
         <Group>
           <Row first title="Ubah nama sesi" onPress={startRename} />
+          {project ? <Row title="Buka project (mode Kode)" subtitle={project} onPress={() => { setMenu(false); openCode(project) }} /> : null}
+          <Row title={project ? 'Ubah path project' : 'Hubungkan path project'} onPress={() => { setMenu(false); setLinking(true) }} />
+          {c.sessionAgents(id).length ? <Row title={`Sub-agent sesi ini (${c.sessionAgents(id).length})`} onPress={() => { setMenu(false); setAgentsOpen(true) }} /> : null}
           {run && run.status !== 'closed' ? (
             <Row title={<Text style={s.danger}>Hentikan proses sesi ini</Text>} onPress={() => { c.stop(id); setMenu(false) }} />
           ) : null}
@@ -335,6 +350,9 @@ export default function SessionScreen() {
           <Row last title="Muat ulang riwayat" onPress={() => { void c.loadHistory(id); setMenu(false) }} />
         </Group>
       </Sheet>
+
+      <ProjectSheet id={id} current={project} visible={linking} onClose={() => setLinking(false)} />
+      <AgentSheet sessionId={id} agents={c.sessionAgents(id)} visible={agentsOpen} onClose={() => setAgentsOpen(false)} />
 
       <Sheet visible={renaming} onClose={() => setRenaming(false)} title="Ubah nama sesi">
         <TextInput

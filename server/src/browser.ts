@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { WebSocket } from 'ws'
-import { BROWSER_DISPLAY, BROWSER_PORT, BROWSER_PROFILE, BROWSER_SIZE } from './config.ts'
+import { BROWSER_DISPLAY, BROWSER_PORT, BROWSER_PROFILE, BROWSER_SIZE, CACHE_DIR } from './config.ts'
 import type { BrowserClientMsg, BrowserServerMsg, BrowserTab } from '../../shared/protocol.ts'
 
 // Satu Chromium bersama untuk Claude dan untuk Aan. Claude memakainya lewat Playwright MCP (--cdp-endpoint),
@@ -13,15 +13,17 @@ const CDP = `http://127.0.0.1:${BROWSER_PORT}`
 
 function findChromium(): string | null {
   if (process.env.ITSVIBES_CHROMIUM) return process.env.ITSVIBES_CHROMIUM
-  const root = path.join(os.homedir(), '.cache/ms-playwright')
-  try {
-    const dirs = fs.readdirSync(root).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-    for (const d of dirs) {
-      const bin = path.join(root, d, 'chrome-linux64/chrome')
-      if (fs.existsSync(bin)) return bin
+  // cache itsvibes didahulukan (PLAYWRIGHT_BROWSERS_PATH=<ITSVIBES_HOME>/cache/ms-playwright), lalu lokasi bawaan Playwright
+  for (const root of [path.join(CACHE_DIR, 'ms-playwright'), path.join(os.homedir(), '.cache/ms-playwright')]) {
+    try {
+      const dirs = fs.readdirSync(root).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+      for (const d of dirs) {
+        const bin = path.join(root, d, 'chrome-linux64/chrome')
+        if (fs.existsSync(bin)) return bin
+      }
+    } catch {
+      // folder ini belum ada Chromium
     }
-  } catch {
-    // Playwright belum memasang Chromium
   }
   return null
 }

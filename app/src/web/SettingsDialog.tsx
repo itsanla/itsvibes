@@ -12,6 +12,9 @@ export default function SettingsDialog() {
   const [code, setCode] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
+    void c.loadTerminal()
+  }, [c])
+  useEffect(() => {
     const t = setInterval(() => tick(x => x + 1), 2000)
     return () => clearInterval(t)
   }, [])
@@ -40,6 +43,15 @@ export default function SettingsDialog() {
         <div style={{ marginTop: 8 }}>
           <button className="iv-btn" onClick={() => void c.setNotifier(!st?.enabled)}>{st?.enabled ? 'Matikan notifikasi' : 'Nyalakan notifikasi'}</button>
         </div>
+      </div>
+
+      <div className="iv-sec">
+        <h5>Terminal</h5>
+        <p>Drawer terminal di halaman Folder dan Kode menjalankan shell sungguhan sebagai user server. Berbeda dengan sesi Claude, shell ini tidak meminta izin dan tidak dibatasi folder. Nyalakan hanya kalau perlu; setiap pembukaan dicatat di server.</p>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer' }}>
+          <input type="checkbox" checked={c.terminalEnabled} onChange={e => c.setTerminal(e.target.checked).catch(err => c.showToast(err instanceof Error ? err.message : String(err)))} />
+          Aktifkan terminal
+        </label>
       </div>
 
       <div className="iv-sec">

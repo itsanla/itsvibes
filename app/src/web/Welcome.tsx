@@ -11,7 +11,7 @@ import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
 
 // Layar awal dan "Sesi baru": kolom ketik besar di tengah, folder kerja bawaan ~ (home Bima) bisa diganti
-export default function Welcome() {
+export default function Welcome({ initialCwd }: { initialCwd?: string }) {
   const c = useClient()
   const ui = useUI()
   const att = useAttach('new')
@@ -19,7 +19,7 @@ export default function Welcome() {
   const [text, setText] = useDraftText('new')
   const [model, setModel] = useState<string>()
   const [effort, setEffort] = useState<EffortLevel>()
-  const [cwd, setCwd] = useState<string>()
+  const [cwd, setCwd] = useState<string | undefined>(initialCwd)
   const [dirs, setDirs] = useState<string[]>([])
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)

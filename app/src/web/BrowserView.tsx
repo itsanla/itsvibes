@@ -27,6 +27,9 @@ const vkOf = (e: { key: string; code: string }): number | undefined => {
 // pintasan penyuntingan yang tidak otomatis jalan lewat keyDown biasa di Chromium tanpa OS clipboard
 const EDIT_CMD: Record<string, string> = { a: 'selectAll', z: 'undo', y: 'redo', x: 'cut', c: 'copy' }
 
+// dibuka aplikasi Android di WebView: tombol tutup ada di aplikasi, jadi tautan kembali disembunyikan
+const embedded = typeof window !== 'undefined' && 'ReactNativeWebView' in window
+
 const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0)
 
@@ -159,16 +162,55 @@ export default function BrowserView({ from }: { from?: string }) {
   }, [gotFrame])
 
   const moveQueued = useRef(false)
+  // layar sentuh: geser satu jari menggulir halaman (roda), ketuk tanpa geser menjadi klik. Keyboard lewat tombol keyboard.
+  const touch = useRef<{ sx: number; sy: number; x: number; y: number; moved: boolean; dx: number; dy: number; queued: boolean } | null>(null)
+  const tap = (e: React.PointerEvent) => {
+    const at = point(e)
+    send({ t: 'mouse', type: 'mousePressed', ...at, button: 'left', buttons: 1, clicks: 1, mod: 0 })
+    send({ t: 'mouse', type: 'mouseReleased', ...at, button: 'left', buttons: 0, clicks: 1, mod: 0 })
+  }
+  const swipe = (e: React.PointerEvent) => {
+    const t = touch.current
+    if (!t) return
+    if (!t.moved && Math.hypot(e.clientX - t.sx, e.clientY - t.sy) < 8) return
+    t.moved = true
+    // jarak jari dikali skala kanvas supaya halaman bergeser sejauh jari
+    const k = meta.current.w / canvas.current!.getBoundingClientRect().width
+    t.dx += (t.x - e.clientX) * k
+    t.dy += (t.y - e.clientY) * k
+    t.x = e.clientX
+    t.y = e.clientY
+    if (t.queued) return
+    t.queued = true
+    const at = point(e)
+    requestAnimationFrame(() => {
+      t.queued = false
+      send({ t: 'mouse', type: 'wheel', ...at, dx: t.dx, dy: t.dy, mod: 0 })
+      t.dx = 0
+      t.dy = 0
+    })
+  }
   const down = (e: React.PointerEvent) => {
     e.preventDefault()
+    if (e.pointerType === 'touch') {
+      ;(e.target as Element).setPointerCapture(e.pointerId)
+      touch.current = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false, dx: 0, dy: 0, queued: false }
+      return
+    }
     typer.current?.focus({ preventScroll: true })
     ;(e.target as Element).setPointerCapture(e.pointerId)
     send({ t: 'mouse', type: 'mousePressed', ...point(e), button: BTN[e.button] ?? 'left', buttons: e.buttons, clicks: e.detail || 1, mod: mods(e) })
   }
   const up = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      if (touch.current && !touch.current.moved) tap(e)
+      touch.current = null
+      return
+    }
     send({ t: 'mouse', type: 'mouseReleased', ...point(e), button: BTN[e.button] ?? 'left', buttons: e.buttons, clicks: e.detail || 1, mod: mods(e) })
   }
   const move = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') return swipe(e)
     if (moveQueued.current) return
     moveQueued.current = true
     const p = point(e)
@@ -216,7 +258,7 @@ export default function BrowserView({ from }: { from?: string }) {
   return (
     <div className="iv-br">
       <div className="iv-br-top">
-        <a className="iv-icon-btn" href={from ? `/session/${from}` : '/'} title="Kembali ke itsvibes"><I n="arrowLeft" /></a>
+        {embedded ? null : <a className="iv-icon-btn" href={from ? `/session/${from}` : '/'} title="Kembali ke itsvibes"><I n="arrowLeft" /></a>}
         <div className="iv-br-tabs">
           {tabs.map(t => (
             <div key={t.id} className={`iv-br-tab${t.id === current ? ' on' : ''}`} onClick={() => send({ t: 'select', id: t.id })} title={t.url}>
@@ -247,7 +289,7 @@ export default function BrowserView({ from }: { from?: string }) {
       <div className="iv-br-stage">
         <canvas
           ref={canvas} className="iv-br-canvas" style={{ visibility: gotFrame ? 'visible' : 'hidden' }}
-          onPointerDown={down} onPointerUp={up} onPointerMove={move} onContextMenu={e => e.preventDefault()}
+          onPointerDown={down} onPointerUp={up} onPointerMove={move} onPointerCancel={() => { touch.current = null }} onContextMenu={e => e.preventDefault()}
         />
         <input
           ref={typer} className="iv-br-typer" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false}

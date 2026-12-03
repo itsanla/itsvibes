@@ -17,12 +17,10 @@ const label = (a: AgentInfo) => (a.status === 'running' ? 'berjalan' : a.status 
 // Lencana sub-agent: ketuk untuk daftar sub-agent sesi ini, ketuk salah satu untuk melihat percakapan eksekusinya.
 export default function AgentBadge({ sessionId, agents }: { sessionId: string; agents: AgentInfo[] }) {
   const [open, setOpen] = useState(false)
-  const [openId, setOpenId] = useState<string | null>(null)
   const running = agents.filter(a => a.status === 'running').length
-  // HP: badge hanya muncul selama ada sub-agent yang berjalan; tetap ada kalau lembarnya sedang dibuka
-  if (!running && !open && !openId) return null
-  const sorted = [...agents].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
-  const current = agents.find(a => a.id === openId)
+  // HP: badge hanya muncul selama ada sub-agent yang berjalan; tetap ada kalau lembarnya sedang dibuka.
+  // Sub-agent yang sudah selesai dibuka dari menu sesi (AgentSheet).
+  if (!running && !open) return null
   return (
     <>
       <Pressable style={s.badge} onPress={() => setOpen(true)}>
@@ -30,27 +28,39 @@ export default function AgentBadge({ sessionId, agents }: { sessionId: string; a
         <Icon name="terminal" size={15} color={C.dim} />
         <Text style={s.text}>Sub-agent · {running ? `${running} berjalan` : agents.length}</Text>
       </Pressable>
-      <Sheet
-        visible={open}
-        onClose={() => { setOpen(false); setOpenId(null) }}
-        onBack={current ? () => setOpenId(null) : undefined}
-        title={current ? current.description : 'Sub-agent'}
-      >
-        {current ? (
-          <AgentChat sessionId={sessionId} agent={current} />
-        ) : (
-          sorted.map(a => (
-            <Pressable key={a.id} style={s.item} onPress={() => setOpenId(a.id)}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.itemTitle} numberOfLines={2}>{a.description}</Text>
-                <Text style={s.itemSub}>{a.name} · {label(a)}</Text>
-              </View>
-              <View style={[s.dot, a.status === 'done' && { backgroundColor: C.faint }, a.status === 'error' && { backgroundColor: C.err }]} />
-            </Pressable>
-          ))
-        )}
-      </Sheet>
+      <AgentSheet sessionId={sessionId} agents={agents} visible={open} onClose={() => setOpen(false)} />
     </>
+  )
+}
+
+// daftar sub-agent sesi ini (berjalan dan selesai), lalu percakapan eksekusi satu sub-agent di halaman kedua
+export function AgentSheet({ sessionId, agents, visible, onClose }: { sessionId: string; agents: AgentInfo[]; visible: boolean; onClose: () => void }) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const sorted = [...agents].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
+  const current = agents.find(a => a.id === openId)
+  return (
+    <Sheet
+      visible={visible}
+      onClose={() => { setOpenId(null); onClose() }}
+      onBack={current ? () => setOpenId(null) : undefined}
+      title={current ? current.description : 'Sub-agent'}
+    >
+      {current ? (
+        <AgentChat sessionId={sessionId} agent={current} />
+      ) : sorted.length ? (
+        sorted.map(a => (
+          <Pressable key={a.id} style={s.item} onPress={() => setOpenId(a.id)}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.itemTitle} numberOfLines={2}>{a.description}</Text>
+              <Text style={s.itemSub}>{a.name} · {label(a)}</Text>
+            </View>
+            <View style={[s.dot, a.status === 'done' && { backgroundColor: C.faint }, a.status === 'error' && { backgroundColor: C.err }]} />
+          </Pressable>
+        ))
+      ) : (
+        <Text style={s.itemSub}>Sesi ini belum menjalankan sub-agent.</Text>
+      )}
+    </Sheet>
   )
 }
 
@@ -79,7 +89,7 @@ function AgentChat({ sessionId, agent }: { sessionId: string; agent: AgentInfo }
       <Text style={s.itemSub}>{agent.name} · {label(agent)}</Text>
       {!items ? <ActivityIndicator color={C.accent} style={{ margin: 16 }} /> : null}
       {nodes.map((n, i) => n.kind === 'tools'
-        ? <ToolGroup key={n.tools[0].id} tools={n.tools} results={results} running={running} />
+        ? <ToolGroup key={n.tools[0].id} tools={n.tools} results={results} running={running} sessionId={sessionId} />
         : <ChatRow key={n.item.id + i} item={n.item} sessionId={sessionId} />)}
       {running && items ? <View style={s.working}><ActivityIndicator color={C.accent} size="small" /><Text style={s.itemSub}>Sub-agent bekerja…</Text></View> : null}
     </View>

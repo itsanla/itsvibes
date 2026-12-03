@@ -1,22 +1,22 @@
 import { useEffect, useState } from 'react'
-import { Animated, Easing, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AgentInfo, ShellTask } from '../../../shared/protocol'
-import { useClient } from '../lib/client'
 import { C, mono } from '../lib/theme'
 import AgentBadge from './AgentBadge'
+import BrowserSheet from './BrowserSheet'
 import Icon from './Icon'
 import Sheet from './Sheet'
 
 // Lencana di atas kolom pesan: browser yang sedang dipakai Claude dan shell latar belakang yang masih hidup.
 export default function SessionBadges({ sessionId, browser, shells, agents }: { sessionId: string; browser: boolean; shells: ShellTask[]; agents: AgentInfo[] }) {
-  const c = useClient()
   const [open, setOpen] = useState(false)
+  const [browserOpen, setBrowserOpen] = useState(false)
   // sub-agent yang sudah selesai saja tidak memunculkan baris badge (HP)
   if (!browser && !shells.length && !agents.some(a => a.status === 'running')) return null
   return (
     <View style={s.row}>
       {browser ? (
-        <Pressable style={s.badge} onPress={() => void Linking.openURL(`${c.url}/browser?s=${sessionId}`)}>
+        <Pressable style={s.badge} onPress={() => setBrowserOpen(true)}>
           <View style={s.dot} />
           <Icon name="globe" size={15} color={C.dim} />
           <Text style={s.text}>Browser aktif</Text>
@@ -30,6 +30,7 @@ export default function SessionBadges({ sessionId, browser, shells, agents }: { 
           <Text style={s.text}>{shells.length} shell aktif</Text>
         </Pressable>
       ) : null}
+      {browserOpen ? <BrowserSheet sessionId={sessionId} onClose={() => setBrowserOpen(false)} /> : null}
       <Sheet visible={open && shells.length > 0} onClose={() => setOpen(false)} title="Shell aktif">
         <Text style={s.sub}>{shells.length} berjalan di latar belakang</Text>
         {shells.map(x => (

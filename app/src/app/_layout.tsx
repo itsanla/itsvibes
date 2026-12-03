@@ -10,6 +10,7 @@ import SessionList from '../components/SessionList'
 import SideDrawer from '../components/SideDrawer'
 import Toast from '../components/Toast'
 import { client, useClient } from '../lib/client'
+import { loadProjects } from '../lib/projects'
 import { useWide } from '../lib/layout'
 import { C } from '../lib/theme'
 
@@ -32,6 +33,11 @@ export default function RootLayout() {
 function Shell() {
   const c = useClient()
   const wide = useWide()
+  // path project per sesi (tombol Project dan mode Kode), dimuat sekali setelah tersambung
+  const signedIn = c.ready && c.paired
+  useEffect(() => {
+    if (signedIn) loadProjects(client)
+  }, [signedIn])
   return (
     <View style={s.shell}>
       {wide && c.paired ? <Sidebar /> : null}
@@ -50,6 +56,8 @@ function Shell() {
           <Stack.Screen name="settings" options={{ title: 'Pengaturan' }} />
           <Stack.Screen name="search" options={{ title: 'Pencarian lanjutan' }} />
           <Stack.Screen name="session/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="folder" options={{ headerShown: false }} />
+          <Stack.Screen name="code" options={{ headerShown: false }} />
         </Stack>
       </View>
       {!wide && c.paired ? <SideDrawer /> : null}

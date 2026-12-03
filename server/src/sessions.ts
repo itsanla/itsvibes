@@ -205,26 +205,31 @@ function firstPrompt(head: string): string {
   return ''
 }
 
+function sideTitle(f: SessionFile): string | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(path.dirname(f.file), f.id, 'custom-title.json'), 'utf8')).customTitle || undefined
+  } catch {
+    return undefined // tidak semua sesi punya custom-title.json
+  }
+}
+
 export function meta(f: SessionFile): Meta {
   const cached = metaCache[f.file]
   // cwd kosong = dihitung saat berkas masih terlalu pendek (belum ada baris dengan cwd): jangan dipercaya, hitung ulang
   if (cached && cached.cwd && cached.lastAt !== undefined && cached.compactAt !== undefined && cached.size === f.size && cached.mtime === f.mtime) return cached
-  let fileTitle = ''
-  try {
-    fileTitle = JSON.parse(fs.readFileSync(path.join(path.dirname(f.file), f.id, 'custom-title.json'), 'utf8')).customTitle ?? ''
-  } catch {
-    // tidak semua sesi punya custom-title.json
-  }
+  // custom-title.json (ditulis sebagian versi Claude Code) hanya cadangan: baris customTitle terakhir di JSONL
+  // selalu yang terbaru, karena /rename dan ganti nama dari itsvibes sama-sama menambah baris di sana
   let m: Meta
   if (cached?.source && cached.cwd && f.size >= cached.size) {
     // berkas hanya bertambah: judul lama tetap berlaku kecuali ada /rename atau judul AI baru di bagian tambahan
     const t = findTitle(f.file, f.size, Math.max(0, cached.size - (1 << 16)))
     m = { ...cached, size: f.size, mtime: f.mtime }
-    if (fileTitle || t.custom) Object.assign(m, { title: fileTitle || t.custom, source: 'custom' })
+    if (t.custom) Object.assign(m, { title: t.custom, source: 'custom' })
     else if (t.ai && cached.source !== 'custom') Object.assign(m, { title: t.ai, source: 'ai' })
   } else {
     const head = readHead(f.file)
-    const t = fileTitle ? { custom: fileTitle } : findTitle(f.file, f.size)
+    const found = findTitle(f.file, f.size)
+    const t = { ...found, custom: found.custom ?? sideTitle(f) }
     const entry = firstString(head, 'entrypoint')
     m = {
       size: f.size,

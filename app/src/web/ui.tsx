@@ -2,13 +2,14 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyn
 
 // ---------- keadaan antarmuka desktop (disimpan di localStorage) ----------
 
-interface UIState { sidebarOpen: boolean; sidebarWidth: number; panelOpen: boolean; settings: boolean; shortcuts: boolean; search: boolean }
+// sideMode: isi sidebar, daftar sesi, pintasan folder (mode Folder), pohon berkas project (mode Kode, codeRoot = folder project), atau grup kredensial (Cred)
+interface UIState { sidebarOpen: boolean; sidebarWidth: number; sideMode: 'sesi' | 'folder' | 'kode' | 'cred'; codeRoot?: string; panelOpen: boolean; terminal: string | null; settings: boolean; shortcuts: boolean; search: boolean }
 const KEY = 'itsvibes.ui'
-const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, panelOpen: false, settings: false, shortcuts: false, search: false }
+const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, sideMode: 'sesi', panelOpen: false, terminal: null, settings: false, shortcuts: false, search: false }
 
 function load(): UIState {
   try {
-    return { ...defaults, ...JSON.parse(window.localStorage.getItem(KEY) ?? '{}'), settings: false, shortcuts: false, panelOpen: false, search: false }
+    return { ...defaults, ...JSON.parse(window.localStorage.getItem(KEY) ?? '{}'), settings: false, shortcuts: false, panelOpen: false, terminal: null, search: false }
   } catch {
     return defaults
   }
@@ -20,7 +21,7 @@ const listeners = new Set<() => void>()
 export function setUI(patch: Partial<UIState>) {
   state = { ...state, ...patch }
   try {
-    window.localStorage.setItem(KEY, JSON.stringify({ sidebarOpen: state.sidebarOpen, sidebarWidth: state.sidebarWidth }))
+    window.localStorage.setItem(KEY, JSON.stringify({ sidebarOpen: state.sidebarOpen, sidebarWidth: state.sidebarWidth, sideMode: state.sideMode, codeRoot: state.codeRoot }))
   } catch {
     // mode privat: pengaturan tampilan tidak disimpan
   }
@@ -74,6 +75,13 @@ const PATHS: Record<string, string[]> = {
   arrowRight: ['M5 12h14', 'M13 6l6 6-6 6'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
   keyboard: ['M3 6h18v12H3z', 'M7 10h.01', 'M11 10h.01', 'M15 10h.01', 'M7 14h10'],
+  pin: ['M12 16v5', 'M9 3h6l-1 6 3 3v2H7v-2l3-3z'],
+  eye: ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+  arrowUp: ['M12 19V5', 'M6 11l6-6 6 6'],
+  grid: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+  home: ['M3.5 11.5L12 4l8.5 7.5', 'M5.5 10v10h4.5v-5.5h4V20h4.5V10'],
+  folderSearch: ['M3 18V6h6l2 2h10v4', 'M3 18h8', 'M17.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.7 19.7L22 22'],
+  sliders: ['M4 8h7', 'M17 8h3', 'M14 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z', 'M4 16h3', 'M13 16h7', 'M10 18.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z'],
   dots: [],
   stop: [],
 }
@@ -126,7 +134,9 @@ export function Popover({ trigger, children, dir = 'up', right = false }: {
     if (!open && host) {
       const r = host.getBoundingClientRect()
       const x = right ? { left: 'auto', right: Math.max(8, window.innerWidth - r.right) } : { left: Math.max(8, Math.min(r.left, window.innerWidth - 388)), right: 'auto' }
-      setBox(dir === 'up' ? { position: 'fixed', top: 'auto', bottom: window.innerHeight - r.top + 8, ...x } : { position: 'fixed', bottom: 'auto', top: r.bottom + 8, ...x })
+      // menu ke bawah yang tidak muat di sisa layar (baris bawah pohon folder) dibuka ke atas
+      const up = dir === 'up' || (r.bottom + 280 > window.innerHeight && r.top > 280)
+      setBox(up ? { position: 'fixed', top: 'auto', bottom: window.innerHeight - r.top + 8, ...x } : { position: 'fixed', bottom: 'auto', top: r.bottom + 8, ...x })
     }
     setOpen(o => !o)
   }
@@ -169,7 +179,7 @@ export function Dialog({ title, onClose, children, width }: { title: string; onC
 }
 
 // Drawer dari kanan ke kiri (pola Drawer di alursekolah-app): masuk 420 ms, keluar 240 ms, latar memudar, Esc dan klik latar menutup
-export function Drawer({ title, sub, onClose, children, wide }: { title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Drawer({ title, sub, onClose, children, wide, half }: { title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean; half?: boolean }) {
   const [out, setOut] = useState(false)
   const close = () => {
     if (out) return
@@ -189,7 +199,7 @@ export function Drawer({ title, sub, onClose, children, wide }: { title: string;
   }, [])
   return (
     <div className={`iv-drawer-scrim${out ? ' out' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()}>
-      <aside className={`iv-drawer${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
+      <aside className={`iv-drawer${wide ? ' wide' : ''}${half ? ' half' : ''}`} role="dialog" aria-label={title}>
         <div className="iv-drawer-head">
           <div style={{ minWidth: 0 }}>
             <h3>{title}</h3>

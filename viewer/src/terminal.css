@@ -1,0 +1,12 @@
+@import '@xterm/xterm/css/xterm.css';
+html, body { margin: 0; height: 100%; background: #1a1a1a; overflow: hidden; }
+body { display: flex; flex-direction: column; font: 13px system-ui, sans-serif; color: #ececec; }
+#term { flex: 1; min-height: 0; padding: 6px 0 0 8px; box-sizing: border-box; }
+.xterm .xterm-viewport { background-color: #1a1a1a !important; }
+#msg { position: fixed; left: 8px; right: 8px; top: 8px; padding: 6px 10px; border-radius: 6px; background: #3b1d1d; color: #fca5a5; z-index: 5; }
+#msg[hidden] { display: none; }
+#keys { flex: none; display: flex; gap: 4px; padding: 5px 6px; overflow-x: auto; background: #1f1f1f; border-top: 1px solid #333; -webkit-overflow-scrolling: touch; }
+#keys[hidden] { display: none; }
+#keys button { flex: none; font: inherit; font-size: 14px; min-width: 42px; height: 36px; padding: 0 10px; color: #ececec; background: #2b2b2b; border: 1px solid #3a3a3a; border-radius: 6px; touch-action: manipulation; }
+#keys button.on { background: #d97757; border-color: #d97757; color: #1a1a1a; }
+#keys button:active { background: #3a3a3a; }

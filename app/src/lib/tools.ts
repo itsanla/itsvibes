@@ -52,6 +52,21 @@ export function summarize(tools: Tool[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+// Edit/Write dengan input utuh (belum terpotong) ditampilkan sebagai diff merah/hijau
+export function parseEdit(t: Tool): { path?: string; del: string; add: string } | null {
+  if (!/^(Edit|Write)$/.test(t.name)) return null
+  try {
+    const j = JSON.parse(t.input) as Record<string, unknown>
+    if (t.name === 'Edit' && typeof j.old_string === 'string' && typeof j.new_string === 'string') {
+      return { path: String(j.file_path ?? ''), del: j.old_string, add: j.new_string }
+    }
+    if (t.name === 'Write' && typeof j.content === 'string') return { path: String(j.file_path ?? ''), del: '', add: j.content }
+  } catch {
+    // input terpotong: tampil sebagai teks biasa
+  }
+  return null
+}
+
 // browser dianggap aktif sejak alat browser dipakai sampai Claude memanggil browser_close
 export function browserActive(items: ChatItem[]): boolean {
   for (let i = items.length - 1; i >= 0; i--) {

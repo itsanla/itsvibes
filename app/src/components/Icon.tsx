@@ -6,6 +6,12 @@ const PATHS: Record<string, string[]> = {
   close: ['M6 6l12 12', 'M18 6L6 18'],
   menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
   back: ['M19 12H5', 'M11 6l-6 6 6 6'],
+  forward: ['M5 12h14', 'M13 6l6 6-6 6'],
+  copy: ['M9 9h10v11H9z', 'M5 15V4h10'],
+  home: ['M3.5 11.5L12 4l8.5 7.5', 'M5.5 10v10h4.5v-5.5h4V20h4.5V10'],
+  grid: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+  external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
+  download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
   chevronRight: ['M9 6l6 6-6 6'],
   chevronDown: ['M6 9l6 6 6-6'],
   chevronUp: ['M6 15l6-6 6 6'],
@@ -18,6 +24,7 @@ const PATHS: Record<string, string[]> = {
   pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
   globe: ['M3 12h18', 'M12 3c3 3.2 3 14.8 0 18', 'M12 3c-3 3.2-3 14.8 0 18'],
   file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
+  eye: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'],
   folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
   search: ['M20 20l-4.5-4.5'],
   agent: ['M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z'],
@@ -40,6 +47,7 @@ export default function Icon({ name, size = 22, color = C.text, strokeWidth = 1.
     <Svg width={size} height={size} viewBox="0 0 24 24">
       {(PATHS[name] ?? PATHS.tool).map((d, i) => <Path key={i} d={d} {...common} />)}
       {name === 'globe' ? <Circle cx={12} cy={12} r={9} {...common} /> : null}
+      {name === 'eye' ? <Circle cx={12} cy={12} r={3} {...common} /> : null}
       {name === 'search' ? <Circle cx={11} cy={11} r={6} {...common} /> : null}
       {name === 'settings' ? <Circle cx={12} cy={12} r={3} {...common} /> : null}
       {name === 'camera' ? <Circle cx={12} cy={13} r={3.2} {...common} /> : null}

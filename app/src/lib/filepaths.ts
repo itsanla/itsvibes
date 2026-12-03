@@ -14,6 +14,12 @@ export const isCodePath = (s: string) => isFilePath(s) || SPACED.test(s)
 export const isPdf = (s: string) => /\.pdf$/i.test(s)
 // dokumen Office: ditampilkan lewat penampil /viewer.html (folder viewer/)
 export const isOffice = (s: string) => /\.(docx|pptx|xlsx|xls)$/i.test(s)
+// dibuka lewat penampil /viewer.html (pdf.js dan lembar kerja), bukan sebagai gambar
+export const isDoc = (s: string) => isPdf(s) || isOffice(s)
+// jenis berkas yang bisa dibuka di drawer pratinjau (sama dengan yang dilayani /api/file)
+export const canPreview = (s: string) => new RegExp(`\\.(?:${EXT})$`, 'i').test(s)
+// gambar ditampilkan langsung; berkas lain (dokumen, kode, teks) lewat penampil /viewer.html
+export const isImage = (s: string) => /\.(png|jpe?g|webp)$/i.test(s)
 
 export type PathPart = string | { path: string }
 

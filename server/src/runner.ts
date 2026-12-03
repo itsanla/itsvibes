@@ -3,10 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, PermissionResult, PermissionUpdate, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { BROWSER_ENABLED, BROWSER_PORT, CLAUDE_BIN, DEFAULT_CWD, IDLE_MS, MIN_COMPACT_TOKENS, STATE_DIR } from './config.ts'
+import { BROWSER_ENABLED, BROWSER_PORT, CLAUDE_BIN, CONFIG_DIR, DEFAULT_CWD, GROK_DEFAULT_MODEL, IDLE_MS, MIN_COMPACT_TOKENS, STATE_DIR } from './config.ts'
 import { deleteSessionFiles, diskAgentItems, diskAgents, findFile, lastContextTokens, liveElsewhere, markCreated, meta, toItems, toolSummary } from './sessions.ts'
+import { CRED_PROMPT, touchesCredFile } from './creds.ts'
 import { merapiModels, merapiPlan } from './merapi.ts'
-import { MERAPI_MODEL, prepareProduk, sourceEnv, sourceList, sourceReady } from './sources.ts'
+import { xaiModels, xaiPlan } from './xai.ts'
+import { MERAPI_MODEL, extraAccounts, prepareAccount, sourceEnv, sourceList, sourceReady, sourceType } from './sources.ts'
 import { COMPACT_WINDOWS, type AgentInfo, type ShellTask } from '../../shared/protocol.ts'
 import type {
   AiSettings, Answer, ChatItem, ContextInfo, EffortLevel, ImageAttachment, ModelOption, PendingRequest, PermissionMode, PlanInfo,
@@ -129,8 +131,10 @@ export class Run {
     const want = opts.model && opts.model !== 'default' ? opts.model : undefined
     if (this.source === 'merapi') {
       this.model = want && hub.isMerapiModel(want) ? want : MERAPI_MODEL
+    } else if (sourceType(this.source) === 'grok') {
+      this.model = want && hub.isGrokModel(this.source, want) ? want : GROK_DEFAULT_MODEL
     } else {
-      if (want && !hub.isMerapiModel(want)) this.model = want
+      if (want && !hub.isForeignModel(want)) this.model = want
       this.effort = opts.effort
     }
     if (opts.sessionId) this.sessionId = opts.sessionId
@@ -148,7 +152,16 @@ export class Run {
         includePartialMessages: true,
         permissionMode: this.mode,
         allowDangerouslySkipPermissions: true, // supaya mode bypass bisa dipilih dari HP
-        systemPrompt: { type: 'preset', preset: 'claude_code' },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: CRED_PROMPT },
+        // berkas kredensial tidak boleh dibaca agen walau mode bypass (hook tetap berjalan); agen memakainya lewat `itsvibes cred run`
+        hooks: {
+          PreToolUse: [{
+            hooks: [async input => {
+              if (input.hook_event_name !== 'PreToolUse' || !touchesCredFile(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>)) return {}
+              return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: 'Berkas kredensial tidak boleh dibaca. Pakai: itsvibes cred list, lalu itsvibes cred run -- <perintah>' } }
+            }],
+          }],
+        },
         canUseTool: (toolName, input, o) => this.ask(toolName, input, o),
         stderr: d => process.stderr.write(`[claude ${this.sessionId.slice(0, 8) || 'baru'}] ${d}`),
       },
@@ -500,7 +513,7 @@ export class Run {
   }
 
   async setEffort(effort: EffortLevel | 'default') {
-    if (this.source === 'merapi') return
+    if (sourceType(this.source) !== 'claude') return // gateway Merapi dan Grok tidak mengenal tingkat upaya Claude
     await this.q.applyFlagSettings({ effortLevel: effort === 'default' ? null : effort })
     this.effort = effort === 'default' ? undefined : effort
     this.setStatus(this.status)
@@ -548,6 +561,8 @@ export class Run {
 const PREFS_FILE = path.join(STATE_DIR, 'models.json')
 const MODELS_FILE = path.join(STATE_DIR, 'models-list.json')
 const SETTINGS_FILE = path.join(STATE_DIR, 'settings.json')
+const GROK_MODELS_FILE = path.join(STATE_DIR, 'models-grok.json')
+const ACCOUNTS_FILE = path.join(CONFIG_DIR, 'accounts.json')
 const DEFAULT_COMPACT_WINDOW = 200_000
 // dipakai sampai ada sesi yang berjalan dan Claude Code melaporkan daftar model aslinya
 const FALLBACK_MODELS: ModelOption[] = [
@@ -624,6 +639,8 @@ export class Hub {
   private modelsLearned = false
   plan: PlanInfo | null = null
   private merapiList: ModelOption[] = []
+  private grokLists: Record<SourceId, ModelOption[]> = readJson(GROK_MODELS_FILE, {})
+  private grokLoading = new Set<SourceId>()
   private planCache = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang hanya dilihat, bukan dipakai
   private planAt = 0
   private planBusy = false
@@ -632,8 +649,13 @@ export class Hub {
   }
   constructor(events: HubEvents) {
     this.events = events
-    prepareProduk()
+    for (const id of ['produk', ...extraAccounts().filter(a => a.type === 'claude').map(a => a.id)]) prepareAccount(id)
     void this.loadMerapiModels()
+    // akun baru (itsvibes auth login) langsung muncul di aplikasi yang sedang terbuka, tanpa restart server
+    fs.watchFile(ACCOUNTS_FILE, { interval: 2000 }, () => {
+      this.events.toAll({ t: 'settings', settings: this.settings() })
+      this.events.toAll({ t: 'models', models: this.models() })
+    })
     setInterval(() => {
       for (const r of this.runs.values()) {
         if (r.status === 'idle' && !r.pending.size && !r.closing && Date.now() - r.lastActivity > IDLE_MS) r.compactThenStop()
@@ -704,7 +726,7 @@ export class Hub {
     if (Date.now() - this.planAt < (source === 'merapi' ? 60_000 : run ? 30_000 : 180_000)) return
     this.planBusy = true
     try {
-      const plan = await withTimeout(source === 'merapi' ? merapiPlan() : run ? run.planUsage() : probePlan(source), 30_000)
+      const plan = await withTimeout(this.planOf(source, run), 30_000)
       this.planAt = Date.now()
       if (source !== this.saved.source) return
       this.plan = plan
@@ -726,13 +748,49 @@ export class Hub {
     const hit = this.planCache.get(source)
     if (hit && Date.now() - hit.at < 120_000) return hit.plan
     const run = source === 'merapi' ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
-    const plan = await withTimeout(source === 'merapi' ? merapiPlan() : run ? run.planUsage() : probePlan(source), 30_000)
+    const plan = await withTimeout(this.planOf(source, run), 30_000)
     this.planCache.set(source, { plan, at: Date.now() })
     return plan
   }
 
+  // Merapi punya kuota harian sendiri, Grok dibaca dari proxy chat xAI dengan login akunnya, Claude dibaca dari prosesnya
+  private planOf(source: SourceId, run: Run | undefined): Promise<PlanInfo | null> {
+    const type = sourceType(source)
+    if (type === 'merapi') return merapiPlan()
+    if (type === 'grok') return xaiPlan(source)
+    return run ? run.planUsage() : probePlan(source)
+  }
+
   isMerapiModel(value: string) {
     return value !== 'default' && this.merapiList.some(m => m.value === value)
+  }
+
+  isGrokModel(source: SourceId, value: string) {
+    return !!this.grokLists[source]?.some(m => m.value === value)
+  }
+
+  // model milik gateway lain atau akun Grok: bukan nama model yang dikenal Claude Code
+  isForeignModel(value: string) {
+    return this.isMerapiModel(value) || Object.values(this.grokLists).some(l => l.some(m => m.value === value))
+  }
+
+  private setGrokModels(source: SourceId, list: ModelOption[]) {
+    if (JSON.stringify(this.grokLists[source]) === JSON.stringify(list)) return
+    this.grokLists[source] = list
+    writeJson(GROK_MODELS_FILE, this.grokLists)
+    this.events.toAll({ t: 'models', models: this.models() })
+  }
+
+  // daftar model tiap akun Grok yang sudah login, diambil sekali per akun (initialize tidak memakai token)
+  private ensureGrokModels() {
+    for (const s of sourceList()) {
+      if (s.type !== 'grok' || !s.ready || this.grokLists[s.id] || this.grokLoading.has(s.id)) continue
+      this.grokLoading.add(s.id)
+      xaiModels(s.id)
+        .then(list => list.length && this.setGrokModels(s.id, list))
+        .catch(() => undefined) // akun belum bisa dibaca: dicoba lagi pada permintaan berikutnya
+        .finally(() => this.grokLoading.delete(s.id))
+    }
   }
 
   private async loadMerapiModels() {
@@ -782,12 +840,14 @@ export class Hub {
   }
 
   models(): ModelOption[] {
-    return [...this.modelList, ...this.merapiList]
+    this.ensureGrokModels()
+    const grok = sourceList().filter(s => s.type === 'grok').flatMap(s => this.grokLists[s.id] ?? [])
+    return [...this.modelList, ...this.merapiList, ...grok]
   }
 
   // daftar model asli dari Claude Code, diambil sekali dari sesi pertama yang berjalan
   learnModels(r: Run) {
-    if (this.modelsLearned || r.source === 'merapi') return
+    if (this.modelsLearned || sourceType(r.source) !== 'claude') return
     this.modelsLearned = true
     r.supportedModels()
       .then(list => {
@@ -833,6 +893,12 @@ export class Hub {
     const f = findFile(id)
     if (!f) return undefined
     fs.appendFileSync(f.file, JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: id }) + '\n')
+    // custom-title.json yang sudah ada ikut diperbarui, supaya Claude Code dan pembaca lain tidak kembali ke nama lama
+    const side = path.join(path.dirname(f.file), id, 'custom-title.json')
+    if (fs.existsSync(side)) {
+      fs.writeFileSync(side + '.tmp', JSON.stringify({ customTitle: title }), { mode: 0o600 })
+      fs.renameSync(side + '.tmp', side)
+    }
     this.runs.get(id)?.rename(title)
     return title
   }

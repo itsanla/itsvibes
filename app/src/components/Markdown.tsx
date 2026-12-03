@@ -1,9 +1,11 @@
 import { memo, type ReactNode, useMemo } from 'react'
 import { Dimensions, Pressable, ScrollView, Text, type TextStyle, View, type ViewStyle } from 'react-native'
 import { Renderer, useMarkdown } from 'react-native-marked'
+import { type Line, fenceLines } from '../lib/codeLines'
 import { linkifyMarkdown } from '../lib/filepaths'
 import { splitMatch } from '../lib/search'
 import { C } from '../lib/theme'
+import { CodeLinesText } from './CodeText'
 import { useOpenFile } from './FileViewer'
 
 const MARK: TextStyle = { backgroundColor: '#e8a058', color: '#1a1a1a' }
@@ -14,6 +16,19 @@ const STYLES = {
   codespan: { fontSize: 13, backgroundColor: C.code },
   code: { backgroundColor: C.code, borderRadius: 8, padding: 10 },
   table: { borderColor: C.border },
+}
+
+// hasil pewarnaan blok kode disimpan sebentar: teks yang sedang streaming di-parse ulang di setiap potongan
+const colored = new Map<string, Line[]>()
+function colorize(text: string, lang?: string): Line[] {
+  const key = `${lang ?? ''}\n${text}`
+  let lines = colored.get(key)
+  if (!lines) {
+    lines = fenceLines(text, lang)
+    colored.set(key, lines)
+    if (colored.size > 60) colored.delete(colored.keys().next().value!)
+  }
+  return lines
 }
 
 export type Press = { onPress?: () => void; onLongPress?: (text?: string) => void }
@@ -67,8 +82,8 @@ class FileRenderer extends Renderer {
     )
   }
   // tekan lama di blok kode menyalin isi blok itu saja, tanpa pagar ```
-  code(text: string, _language?: string, containerStyle?: ViewStyle, textStyle?: TextStyle): ReactNode {
-    const body = this.hasMark(text) ? this.marked(text, textStyle) : <Text key="t" style={textStyle}>{text}</Text>
+  code(text: string, language?: string, containerStyle?: ViewStyle, textStyle?: TextStyle): ReactNode {
+    const body = this.hasMark(text) ? this.marked(text, textStyle) : <CodeLinesText key="t" lines={colorize(text, language)} style={textStyle} />
     return this.scroller(this.getKey(), body, containerStyle, text)
   }
   table(header: ReactNode[][], rows: ReactNode[][][], tableStyle?: ViewStyle, rowStyle?: ViewStyle, cellStyle?: ViewStyle): ReactNode {

@@ -30,6 +30,9 @@ export function modelLabel(value: string | undefined, models: ModelOption[]): st
 
 export const needsCredit = (m: ModelOption) => /fable/i.test(m.value) || /kredit|usage credit/i.test(m.description)
 
-// daftar model sesuai sumber: sumber Merapi punya daftar sendiri, sumber Claude memakai model Claude Code
-export const modelsFor = (models: ModelOption[], source?: SourceId) =>
-  models.filter(m => (source === 'merapi') === (m.source === 'merapi'))
+// daftar model sesuai sumber: Merapi dan tiap akun Grok punya daftar sendiri (ModelOption.source), sumber Claude memakai model Claude Code
+export const modelsFor = (models: ModelOption[], source?: SourceId) => {
+  const own = new Set(models.map(m => m.source).filter(Boolean))
+  own.add('merapi')
+  return models.filter(m => (source !== undefined && own.has(source) ? m.source === source : !m.source))
+}

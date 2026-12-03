@@ -18,7 +18,8 @@ npx expo prebuild --platform android --clean --no-install
 cd android
 ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a "$@"
 
-OUT=$HOME/.local/state/itsvibes/apk
+source "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/paths.sh"
+OUT=$IV_STATE/apk
 mkdir -p $OUT
 cp app/build/outputs/apk/debug/app-debug.apk $OUT/itsvibes-dev.apk
 echo "APK: $OUT/itsvibes-dev.apk ($(du -h $OUT/itsvibes-dev.apk | cut -f1))"
