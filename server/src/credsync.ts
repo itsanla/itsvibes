@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG_DIR } from './config.ts'
 import { GROUP_FIELDS, LAYOUT_FILE, loadLayout, type Field, type Layout } from './credlayout.ts'
-import { CredError, credsForSync, onCredChange } from './creds.ts'
+import { CredError, META_FILE, credsForSync, onCredChange } from './creds.ts'
 import { googleAccessToken, onGoogleConnected } from './googleoauth.ts'
 import type { CredSync, DriveFolder } from '../../shared/protocol.ts'
 
@@ -250,10 +250,12 @@ function schedule() {
 export function startCredSync() {
   onCredChange(schedule)
   onGoogleConnected(schedule)
-  // tata letak diubah lewat `itsvibes cred layout` (proses lain): pantau berkasnya
-  fs.watchFile(LAYOUT_FILE, { interval: 2000 }, (cur, prev) => {
-    if (cur.mtimeMs !== prev.mtimeMs) schedule()
-  }).unref()
+  // tata letak dan jenis diubah lewat `itsvibes cred layout|type` (proses lain): pantau berkasnya
+  for (const f of [LAYOUT_FILE, META_FILE]) {
+    fs.watchFile(f, { interval: 2000 }, (cur, prev) => {
+      if (cur.mtimeMs !== prev.mtimeMs) schedule()
+    }).unref()
+  }
   schedule() // perubahan selama server mati (mis. lewat berkas) ikut terkirim saat menyala
 }
 

@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createPairCode } from './auth.ts'
 import { CLAUDE_BIN } from './config.ts'
 import { LAYOUT_HELP, loadLayout, resetLayout, setLayout } from './credlayout.ts'
-import { credEnv, listCreds, scrub } from './creds.ts'
+import { CredError, credEnv, listCreds, scrub, setCredType } from './creds.ts'
 import { gatewaySources, importCredentials } from './gateway.ts'
 import { RESERVED_IDS, accountDir, extraAccounts, hasLogin, prepareAccount, saveExtraAccounts, sourceEnv, type AccountType } from './sources.ts'
 import { deviceLogin } from './xai.ts'
@@ -19,6 +19,8 @@ const USAGE = `Pakai:
   itsvibes cred list                                       nama variabel kredensial (halaman Cred), tanpa nilainya
   itsvibes cred run [--use=grup,grup] -- <perintah...>     jalankan perintah dengan variabel kredensial sebagai environment, keluaran disensor
                                                            (satu argumen = lewat shell: itsvibes cred run 'curl -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/..."')
+  itsvibes cred type                                       grup per jenis (kategori: folder di sidebar, sheet di spreadsheet)
+  itsvibes cred type <grup...> <jenis>                     pindahkan grup ke jenis itu; jenis baru terbentuk sendiri
   itsvibes cred layout                                     tata letak spreadsheet kredensial (JSON) dan penjelasan kuncinya
   itsvibes cred layout set '<json>'                        ubah sebagian tata letak; spreadsheet disinkron ulang otomatis oleh server
   itsvibes cred layout reset                               kembali ke tata letak bawaan`
@@ -148,6 +150,23 @@ if (group === 'pair') {
   for (const g of all) console.log(`${g.name}\t${g.fields.map(f => f.variable).join(' ')}`)
 } else if (group === 'cred' && cmd === 'run') {
   process.exit(await credRun(rest))
+} else if (group === 'cred' && cmd === 'type') {
+  // hanya label, tidak berisi rahasia: agen boleh memindahkan grup antar jenis
+  const show = (all: ReturnType<typeof listCreds>) => {
+    const by = new Map<string, string[]>()
+    for (const g of all) by.set(g.type, [...(by.get(g.type) ?? []), g.name])
+    for (const [t, gs] of [...by].sort(([a], [b]) => a.localeCompare(b))) console.log(`${t}\t${gs.join(' ')}`)
+  }
+  if (!rest.length) show(listCreds())
+  else if (rest.length < 2) fail('Pakai: itsvibes cred type <grup...> <jenis>   (contoh: itsvibes cred type odoo_pg odoo_finance Odoo)')
+  else {
+    try {
+      show(setCredType(rest.slice(0, -1), rest[rest.length - 1]))
+      console.log('Tersimpan. Sidebar berubah saat tab Cred dimuat ulang; spreadsheet disinkron ulang server dalam beberapa detik.')
+    } catch (e) {
+      fail(e instanceof CredError ? e.message : String(e))
+    }
+  }
 } else if (group === 'cred' && cmd === 'layout') {
   // tidak berisi rahasia: agen boleh membaca dan mengubahnya
   const [sub, ...arg] = rest

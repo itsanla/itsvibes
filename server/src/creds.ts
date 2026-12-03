@@ -15,7 +15,7 @@ export const LOCK_FILE = path.join(CONFIG_DIR, 'cred-lock.json')
 export const GOOGLE_ENV = path.join(CONFIG_DIR, 'google.env')
 
 // jenis tiap grup (PAT, MCP, OAuth, SSH, TOTP, ...) dan waktu terakhir diubah; bukan rahasia, jadi di berkas terpisah
-const META_FILE = path.join(CONFIG_DIR, 'cred-meta.json')
+export const META_FILE = path.join(CONFIG_DIR, 'cred-meta.json')
 export const DEFAULT_TYPE = 'Lainnya'
 
 export class CredError extends Error {
@@ -136,6 +136,21 @@ export function takeGroup(name: string): Record<string, string> | undefined {
   delete all[name]
   write(all)
   return g
+}
+
+// pindahkan grup ke jenis (kategori) lain; jenis baru terbentuk dengan sendirinya. Hanya label, nilai tidak disentuh, jadi agen boleh
+// memakainya lewat `itsvibes cred type`. Waktu "Diubah" tetap, karena isinya tidak berubah.
+export function setCredType(names: string[], type: string): CredGroup[] {
+  const all = read()
+  const missing = names.filter(n => !(n in all))
+  if (!names.length) throw new CredError('Sebutkan minimal satu grup')
+  if (missing.length) throw new CredError(`Grup tidak ada: ${missing.join(', ')}. Lihat: itsvibes cred type`, 404)
+  if (!type.trim()) throw new CredError('Nama jenis kosong')
+  const meta = readMeta()
+  for (const n of names) meta[n] = { type: normType(type), updated: meta[n]?.updated ?? '' }
+  writeMeta(meta)
+  changed?.()
+  return listCreds()
 }
 
 export function deleteCred(name: string): CredGroup[] {
@@ -261,4 +276,5 @@ export function touchesCredFile(tool: string, input: Record<string, unknown>): b
 export const CRED_PROMPT = `Kredensial (URL, user, password, token) tersimpan di server dan SENGAJA tidak boleh kamu baca. Jangan membuka berkas kredensial, jangan meminta pengguna menempelkannya, jangan mencetak isi variabelnya.
 Untuk memakainya: \`itsvibes cred list\` menampilkan nama variabel yang tersedia (tanpa nilai, contoh ODOO_URL, ODOO_DB, ODOO_USER, ODOO_PASSWORD). \`itsvibes cred run -- <perintah>\` menjalankan perintah dengan semua variabel itu sebagai environment; keluarannya disensor otomatis.
 Satu argumen = dijalankan lewat shell, jadi variabel bisa dipakai langsung: itsvibes cred run 'curl -s -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/web/session/authenticate"'. Untuk skrip: itsvibes cred run -- python3 skrip.py (skrip membaca os.environ["ODOO_PASSWORD"]) atau itsvibes cred run -- python3 - <<'EOF' ... EOF. Batasi grup dengan --use=odoo,email.
+Kategori (jenis) grup juga boleh kamu atur: \`itsvibes cred type\` menampilkan grup per jenis, \`itsvibes cred type <grup...> <jenis>\` memindahkan grup ke jenis itu (jenis baru terbentuk sendiri; nilai tidak disentuh).
 Tata letak spreadsheet kredensial di Google Drive (kolom, warna, lebar, gabung sel, filter) boleh kamu ubah: \`itsvibes cred layout\` menampilkan JSON dan penjelasannya, \`itsvibes cred layout set '{"headerColor":"#1f4e79"}'\` mengubah sebagian, server lalu menyinkronkan ulang spreadsheet; isi sel jangan dibaca.`
