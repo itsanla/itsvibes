@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG_DIR } from './config.ts'
+import { GROUP_FIELDS, LAYOUT_FILE, loadLayout, type Field, type Layout } from './credlayout.ts'
 import { CredError, credsForSync, onCredChange } from './creds.ts'
 import { googleAccessToken, onGoogleConnected } from './googleoauth.ts'
 import type { CredSync, DriveFolder } from '../../shared/protocol.ts'
@@ -14,7 +15,6 @@ const DRIVE = process.env.ITSVIBES_GOOGLE_DRIVE_API ?? 'https://www.googleapis.c
 const SHEETS = process.env.ITSVIBES_GOOGLE_SHEETS_API ?? 'https://sheets.googleapis.com/v4'
 const SETTINGS = path.join(CONFIG_DIR, 'cred-sync.json')
 const TITLE = 'itsvibes-kredensial'
-const HEADER = ['Grup', 'Kunci', 'Variabel', 'Nilai', 'Diubah']
 const DEBOUNCE_MS = Number(process.env.ITSVIBES_CRED_SYNC_DELAY ?? 3000)
 
 interface Settings { folderId?: string; folderPath?: string; spreadsheetId?: string; lastSync?: string; lastError?: string }
@@ -89,63 +89,82 @@ async function ensureSpreadsheet(folderId: string, id?: string): Promise<string>
   return f.id
 }
 
-// tampilan sheet: tajuk hijau tua bertulisan putih, garis tepi tipis tanpa garis kisi, filter di tajuk, Grup dan Diubah digabung per grup.
-// Bukan "Tabel" bawaan Google Sheets karena Tabel tidak mengizinkan sel gabung.
+// tampilan sheet mengikuti tata letak (credlayout.ts, diubah lewat `itsvibes cred layout`); bawaannya tajuk hijau tua bertulisan putih,
+// garis tepi tipis tanpa garis kisi, filter di tajuk, Grup dan Diubah digabung per grup. Bukan "Tabel" bawaan Google Sheets karena
+// Tabel tidak mengizinkan sel gabung.
 const rgb = (hex: string) => ({ red: parseInt(hex.slice(1, 3), 16) / 255, green: parseInt(hex.slice(3, 5), 16) / 255, blue: parseInt(hex.slice(5, 7), 16) / 255 })
-const HEAD_BG = rgb('#2e5e3e')
-const LINE = { style: 'SOLID', colorStyle: { rgbColor: rgb('#d9d9d9') } }
-const WIDTHS = [190, 150, 280, 340, 150]
-const MONO = new Set([2, 3]) // Variabel, Nilai
-const MERGED = [0, 4] // Grup, Diubah
 
 const shown = (iso: string) =>
   iso ? new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
 
 interface Sheet { rows: string[][]; spans: [number, number][] } // spans: [baris awal data, jumlah baris] per grup
 
-function formatRequests(sheetId: number, sh: Sheet): unknown[] {
+function formatRequests(sheetId: number, sh: Sheet, l: Layout): unknown[] {
   const n = sh.rows.length + 1
-  const range = (r0: number, r1: number, c0 = 0, c1 = HEADER.length) => ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 })
+  const cols = l.columns.length
+  const col = (f: Field) => l.columns.findIndex(c => c.field === f)
+  const range = (r0: number, r1: number, c0 = 0, c1 = cols) => ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 })
+  const text = (extra: Record<string, unknown> = {}) => ({ fontSize: l.fontSize, ...extra })
+  const line = { style: 'SOLID', colorStyle: { rgbColor: rgb(l.borderColor) } }
   const reqs: unknown[] = [
-    { updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1, hideGridlines: true }, tabColorStyle: { rgbColor: HEAD_BG } }, fields: 'gridProperties.frozenRowCount,gridProperties.hideGridlines,tabColorStyle' } },
-    // tajuk
+    { updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1, hideGridlines: !l.gridlines }, tabColorStyle: { rgbColor: rgb(l.headerColor) } }, fields: 'gridProperties.frozenRowCount,gridProperties.hideGridlines,tabColorStyle' } },
     {
       repeatCell: {
         range: range(0, 1),
-        cell: { userEnteredFormat: { backgroundColorStyle: { rgbColor: HEAD_BG }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE', textFormat: { bold: true, fontSize: 10, foregroundColorStyle: { rgbColor: rgb('#ffffff') } } } },
+        cell: { userEnteredFormat: { backgroundColorStyle: { rgbColor: rgb(l.headerColor) }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE', textFormat: text({ bold: true, foregroundColorStyle: { rgbColor: rgb(l.headerTextColor) } }) } },
         fields: 'userEnteredFormat(backgroundColorStyle,horizontalAlignment,verticalAlignment,textFormat)',
       },
     },
-    { updateDimensionProperties: { range: { sheetId, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 34 }, fields: 'pixelSize' } },
-    { setBasicFilter: { filter: { range: range(0, n) } } },
-    ...WIDTHS.map((px, i) => ({ updateDimensionProperties: { range: { sheetId, dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } })),
+    { updateDimensionProperties: { range: { sheetId, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: l.headerHeight }, fields: 'pixelSize' } },
+    ...l.columns.map((c, i) => ({ updateDimensionProperties: { range: { sheetId, dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 }, properties: { pixelSize: c.width }, fields: 'pixelSize' } })),
   ]
+  if (l.filter) reqs.push({ setBasicFilter: { filter: { range: range(0, n) } } })
   if (n > 1) {
     reqs.push(
-      { updateDimensionProperties: { range: { sheetId, dimension: 'ROWS', startIndex: 1, endIndex: n }, properties: { pixelSize: 28 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId, dimension: 'ROWS', startIndex: 1, endIndex: n }, properties: { pixelSize: l.rowHeight }, fields: 'pixelSize' } },
       {
         repeatCell: {
           range: range(1, n),
-          cell: { userEnteredFormat: { verticalAlignment: 'MIDDLE', wrapStrategy: 'CLIP', padding: { left: 6, right: 6, top: 2, bottom: 2 }, textFormat: { fontSize: 10 } } },
+          cell: { userEnteredFormat: { verticalAlignment: 'MIDDLE', wrapStrategy: l.wrap ? 'WRAP' : 'CLIP', padding: { left: 6, right: 6, top: 2, bottom: 2 }, textFormat: text() } },
           fields: 'userEnteredFormat(verticalAlignment,wrapStrategy,padding,textFormat)',
         },
       },
-      ...[...MONO].map(c => ({ repeatCell: { range: range(1, n, c, c + 1), cell: { userEnteredFormat: { textFormat: { fontFamily: 'Roboto Mono', fontSize: 10 } } }, fields: 'userEnteredFormat.textFormat' } })),
-      { repeatCell: { range: range(1, n, 0, 1), cell: { userEnteredFormat: { verticalAlignment: 'TOP', textFormat: { bold: true, fontSize: 10 } } }, fields: 'userEnteredFormat(verticalAlignment,textFormat)' } },
-      { repeatCell: { range: range(1, n, 4, 5), cell: { userEnteredFormat: { verticalAlignment: 'TOP', textFormat: { fontSize: 10, foregroundColorStyle: { rgbColor: rgb('#6b6b6b') } } } }, fields: 'userEnteredFormat(verticalAlignment,textFormat)' } },
-      ...sh.spans.filter(([, len]) => len > 1).flatMap(([start, len]) => MERGED.map(c => ({ mergeCells: { range: range(start, start + len, c, c + 1), mergeType: 'MERGE_ALL' } }))),
     )
+    // belang per grup: grup ke-2, ke-4, ... diberi latar
+    if (l.stripeColor) {
+      sh.spans.forEach(([start, len], i) => {
+        if (i % 2) reqs.push({ repeatCell: { range: range(start, start + len), cell: { userEnteredFormat: { backgroundColorStyle: { rgbColor: rgb(l.stripeColor!) } } }, fields: 'userEnteredFormat.backgroundColorStyle' } })
+      })
+    }
+    for (const f of l.monoFields) {
+      const c = col(f)
+      if (c >= 0) reqs.push({ repeatCell: { range: range(1, n, c, c + 1), cell: { userEnteredFormat: { textFormat: text({ fontFamily: 'Roboto Mono' }) } }, fields: 'userEnteredFormat.textFormat' } })
+    }
+    const g = col('group')
+    if (g >= 0) reqs.push({ repeatCell: { range: range(1, n, g, g + 1), cell: { userEnteredFormat: { verticalAlignment: 'TOP', textFormat: text({ bold: l.groupBold }) } }, fields: 'userEnteredFormat(verticalAlignment,textFormat)' } })
+    const u = col('updated')
+    if (u >= 0) reqs.push({ repeatCell: { range: range(1, n, u, u + 1), cell: { userEnteredFormat: { verticalAlignment: 'TOP', textFormat: text({ foregroundColorStyle: { rgbColor: rgb('#6b6b6b') } }) } }, fields: 'userEnteredFormat(verticalAlignment,textFormat)' } })
+    if (l.mergeGroups) {
+      const merged = GROUP_FIELDS.map(col).filter(c => c >= 0)
+      for (const [start, len] of sh.spans) {
+        if (len > 1) for (const c of merged) reqs.push({ mergeCells: { range: range(start, start + len, c, c + 1), mergeType: 'MERGE_ALL' } })
+      }
+    }
   }
-  reqs.push({ updateBorders: { range: range(0, n), top: LINE, bottom: LINE, left: LINE, right: LINE, innerHorizontal: LINE, innerVertical: LINE } })
+  reqs.push({ updateBorders: { range: range(0, n), top: line, bottom: line, left: line, right: line, innerHorizontal: line, innerVertical: line } })
   return reqs
 }
 
 async function writeAll(id: string) {
+  const l = loadLayout()
   const sheets = new Map<string, Sheet>()
   for (const g of credsForSync()) {
     const sh = sheets.get(g.type) ?? { rows: [], spans: [] }
     if (g.fields.length) sh.spans.push([sh.rows.length + 1, g.fields.length])
-    for (const f of g.fields) sh.rows.push([g.name, f.key, f.variable, f.value, shown(g.updated)])
+    for (const f of g.fields) {
+      const cell: Record<Field, string> = { group: g.name, type: g.type, key: f.key, variable: f.variable, value: f.value, updated: shown(g.updated) }
+      sh.rows.push(l.columns.map(c => cell[c.field]))
+    }
     sheets.set(g.type, sh)
   }
   if (!sheets.size) sheets.set('Lainnya', { rows: [], spans: [] })
@@ -165,19 +184,25 @@ async function writeAll(id: string) {
   if (requests.length) await gapi(`${SHEETS}/spreadsheets/${id}:batchUpdate`, { method: 'POST', body: { requests } })
   const now = (await props()).filter(p => titles.includes(p.title))
 
-  // isi ditulis ulang utuh: lepas gabungan dan format lama, kosongkan, tulis tajuk + baris (RAW: nilai berawalan "=" bukan rumus), lalu format
+  // isi ditulis ulang utuh: lepas gabungan, filter, dan format lama, kosongkan, tulis tajuk + baris (RAW: nilai berawalan "=" bukan rumus), lalu format
   await gapi(`${SHEETS}/spreadsheets/${id}:batchUpdate`, {
     method: 'POST',
-    body: { requests: now.flatMap(p => [{ unmergeCells: { range: { sheetId: p.sheetId } } }, { repeatCell: { range: { sheetId: p.sheetId }, cell: {}, fields: 'userEnteredFormat' } }]) },
+    body: {
+      requests: now.flatMap(p => [
+        { unmergeCells: { range: { sheetId: p.sheetId } } },
+        { clearBasicFilter: { sheetId: p.sheetId } },
+        { repeatCell: { range: { sheetId: p.sheetId }, cell: {}, fields: 'userEnteredFormat' } },
+      ]),
+    },
   })
   await gapi(`${SHEETS}/spreadsheets/${id}/values:batchClear`, { method: 'POST', body: { ranges: titles.map(sheetRange) } })
   await gapi(`${SHEETS}/spreadsheets/${id}/values:batchUpdate`, {
     method: 'POST',
-    body: { valueInputOption: 'RAW', data: titles.map(t => ({ range: `${sheetRange(t)}!A1`, values: [HEADER, ...(sheets.get(t)?.rows ?? [])] })) },
+    body: { valueInputOption: 'RAW', data: titles.map(t => ({ range: `${sheetRange(t)}!A1`, values: [l.columns.map(c => c.title), ...(sheets.get(t)?.rows ?? [])] })) },
   })
   await gapi(`${SHEETS}/spreadsheets/${id}:batchUpdate`, {
     method: 'POST',
-    body: { requests: now.flatMap(p => formatRequests(p.sheetId, sheets.get(p.title)!)) },
+    body: { requests: now.flatMap(p => formatRequests(p.sheetId, sheets.get(p.title)!, l)) },
   })
 }
 
@@ -225,6 +250,10 @@ function schedule() {
 export function startCredSync() {
   onCredChange(schedule)
   onGoogleConnected(schedule)
+  // tata letak diubah lewat `itsvibes cred layout` (proses lain): pantau berkasnya
+  fs.watchFile(LAYOUT_FILE, { interval: 2000 }, (cur, prev) => {
+    if (cur.mtimeMs !== prev.mtimeMs) schedule()
+  }).unref()
   schedule() // perubahan selama server mati (mis. lewat berkas) ikut terkirim saat menyala
 }
 

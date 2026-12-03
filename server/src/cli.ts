@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createPairCode } from './auth.ts'
 import { CLAUDE_BIN } from './config.ts'
+import { LAYOUT_HELP, loadLayout, resetLayout, setLayout } from './credlayout.ts'
 import { credEnv, listCreds, scrub } from './creds.ts'
 import { gatewaySources, importCredentials } from './gateway.ts'
 import { RESERVED_IDS, accountDir, extraAccounts, hasLogin, prepareAccount, saveExtraAccounts, sourceEnv, type AccountType } from './sources.ts'
@@ -17,7 +18,10 @@ const USAGE = `Pakai:
   itsvibes auth remove <id>                                keluarkan akun tambahan dari daftar (folder login tidak dihapus)
   itsvibes cred list                                       nama variabel kredensial (halaman Cred), tanpa nilainya
   itsvibes cred run [--use=grup,grup] -- <perintah...>     jalankan perintah dengan variabel kredensial sebagai environment, keluaran disensor
-                                                           (satu argumen = lewat shell: itsvibes cred run 'curl -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/..."')`
+                                                           (satu argumen = lewat shell: itsvibes cred run 'curl -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/..."')
+  itsvibes cred layout                                     tata letak spreadsheet kredensial (JSON) dan penjelasan kuncinya
+  itsvibes cred layout set '<json>'                        ubah sebagian tata letak; spreadsheet disinkron ulang otomatis oleh server
+  itsvibes cred layout reset                               kembali ke tata letak bawaan`
 
 function fail(msg: string): never {
   console.error(`itsvibes: ${msg}`)
@@ -144,6 +148,17 @@ if (group === 'pair') {
   for (const g of all) console.log(`${g.name}\t${g.fields.map(f => f.variable).join(' ')}`)
 } else if (group === 'cred' && cmd === 'run') {
   process.exit(await credRun(rest))
+} else if (group === 'cred' && cmd === 'layout') {
+  // tidak berisi rahasia: agen boleh membaca dan mengubahnya
+  const [sub, ...arg] = rest
+  try {
+    if (!sub) console.log(`${JSON.stringify(loadLayout(), null, 2)}\n\n${LAYOUT_HELP}`)
+    else if (sub === 'set' && arg.length) console.log(`${JSON.stringify(setLayout(arg.join(' ')), null, 2)}\nTersimpan. Server menyinkronkan ulang spreadsheet dalam beberapa detik (lihat Settings di tab Cred).`)
+    else if (sub === 'reset') console.log(`${JSON.stringify(resetLayout(), null, 2)}\nKembali ke bawaan. Spreadsheet disinkron ulang dalam beberapa detik.`)
+    else fail("Pakai: itsvibes cred layout [set '<json>' | reset]")
+  } catch (e) {
+    fail((e as Error).message)
+  }
 } else {
   console.log(USAGE)
   process.exit(group ? 1 : 0)
