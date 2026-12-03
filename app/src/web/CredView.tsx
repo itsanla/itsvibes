@@ -10,7 +10,7 @@ import { I, copyText, setUI, useUI } from './ui'
 // ke browser lewat tombol Tampilkan, setelah password halaman Cred benar; tanpa itu kolom yang sudah terisi kosong dan hanya
 // berubah kalau diketik ulang. Agen hanya melihat nama variabelnya (ODOO_PASSWORD, ...) dan memakainya lewat `itsvibes cred run`.
 
-interface Row { key: string; value: string; had: boolean }
+interface Row { key: string; value: string; had: boolean; empty?: boolean }
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export default function CredView() {
@@ -116,7 +116,7 @@ function CredForm({ group }: { group?: CredGroup }) {
   // tanpa Tampilkan, nilai tersimpan tidak sampai ke sini: baris lama hanya penanda "sudah terisi"
   const [name, setName] = useState(group?.name ?? '')
   const [type, setType] = useState(group?.type ?? DEFAULT_TYPE)
-  const [rows, setRows] = useState<Row[]>(() => (group ? group.fields.map(f => ({ key: f.key, value: '', had: true })) : [{ key: '', value: '', had: false }]))
+  const [rows, setRows] = useState<Row[]>(() => (group ? group.fields.map(f => ({ key: f.key, value: '', had: true, empty: f.empty })) : [{ key: '', value: '', had: false }]))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [sure, setSure] = useState(false)
@@ -139,7 +139,7 @@ function CredForm({ group }: { group?: CredGroup }) {
       l => {
         setCreds(l)
         setBusy(false)
-        setRows(rs => rs.filter(r => r.key.trim()).map(r => ({ ...r, value: '', had: true })))
+        setRows(rs => rs.filter(r => r.key.trim()).map(r => ({ ...r, value: '', had: true, empty: r.empty && r.value === '' })))
         c.showToast('Tersimpan di Bima')
         router.replace(`/cred?g=${encodeURIComponent(clean)}`)
       },
@@ -194,7 +194,8 @@ function CredForm({ group }: { group?: CredGroup }) {
                 autoComplete="new-password"
                 spellCheck={false}
                 value={r.value !== '' ? r.value : open ?? ''}
-                placeholder={r.had ? 'Tersimpan. Ketik untuk mengganti' : 'Nilai'}
+                placeholder={r.had ? (r.empty ? 'Belum diisi. Ketik nilainya' : 'Tersimpan. Ketik untuk mengganti') : 'Nilai'}
+                style={r.empty && r.value === '' && open === undefined ? { borderColor: 'var(--warn, #d4a72c)' } : undefined}
                 onChange={e => setRow(i, { value: e.target.value })}
               />
               {open !== undefined ? <button className="iv-icon-btn" onClick={() => { copyText(r.value !== '' ? r.value : open); c.showToast('Disalin') }} title="Salin nilai"><I n="copy" s={15} /></button> : null}

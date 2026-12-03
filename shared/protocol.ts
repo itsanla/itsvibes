@@ -38,7 +38,8 @@ export interface SearchResult { q: string; total: number; sessions: SearchSessio
 // Mode Folder di sidebar web: pintasan folder (tersimpan di Bima) dan pohon berkas yang dimuat per folder
 export interface FolderShortcut { id: string; label: string; path: string }
 // halaman Cred: grup kredensial dan nama variabelnya (nilai tidak pernah dikirim ke klien)
-export interface CredField { key: string; variable: string }
+// empty = kunci dibuat agen tanpa nilai, menunggu diisi di tab Cred
+export interface CredField { key: string; variable: string; empty?: boolean }
 // type = jenis (PAT, MCP, OAuth, SSH, TOTP, ...): folder di sidebar dan sheet di spreadsheet
 export interface CredGroup { name: string; type: string; fields: CredField[] }
 // hanya dikirim setelah password halaman Cred benar (tombol Tampilkan)

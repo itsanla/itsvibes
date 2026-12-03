@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG_DIR } from './config.ts'
 import { GROUP_FIELDS, LAYOUT_FILE, loadLayout, type Field, type Layout } from './credlayout.ts'
-import { CredError, META_FILE, credsForSync, onCredChange } from './creds.ts'
+import { CRED_FILE, CredError, META_FILE, credsForSync, onCredChange } from './creds.ts'
 import { googleAccessToken, onGoogleConnected } from './googleoauth.ts'
 import type { CredSync, DriveFolder } from '../../shared/protocol.ts'
 
@@ -250,8 +250,8 @@ function schedule() {
 export function startCredSync() {
   onCredChange(schedule)
   onGoogleConnected(schedule)
-  // tata letak dan jenis diubah lewat `itsvibes cred layout|type` (proses lain): pantau berkasnya
-  for (const f of [LAYOUT_FILE, META_FILE]) {
+  // kredensial, jenis, dan tata letak juga diubah lewat `itsvibes cred ...` (proses lain, mis. agen): pantau berkasnya
+  for (const f of [CRED_FILE, LAYOUT_FILE, META_FILE]) {
     fs.watchFile(f, { interval: 2000 }, (cur, prev) => {
       if (cur.mtimeMs !== prev.mtimeMs) schedule()
     }).unref()

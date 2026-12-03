@@ -16,6 +16,9 @@ export const GOOGLE_ENV = path.join(CONFIG_DIR, 'google.env')
 
 // jenis tiap grup (PAT, MCP, OAuth, SSH, TOTP, ...) dan waktu terakhir diubah; bukan rahasia, jadi di berkas terpisah
 export const META_FILE = path.join(CONFIG_DIR, 'cred-meta.json')
+// cadangan sebelum tiap perubahan struktur lewat CLI (ganti nama, pindah, hapus) untuk `itsvibes cred undo`; berisi nilai, jadi dijaga hook
+export const HISTORY_DIR = path.join(CONFIG_DIR, 'cred-history')
+const HISTORY_KEEP = 30
 export const DEFAULT_TYPE = 'Lainnya'
 
 export class CredError extends Error {
@@ -86,7 +89,7 @@ export function listCreds(): CredGroup[] {
   const meta = readMeta()
   return Object.entries(read())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, f]) => ({ name, type: meta[name]?.type ?? DEFAULT_TYPE, fields: Object.keys(f).map(key => ({ key, variable: varName(name, key) })) }))
+    .map(([name, f]) => ({ name, type: meta[name]?.type ?? DEFAULT_TYPE, fields: Object.entries(f).map(([key, v]) => ({ key, variable: varName(name, key), ...(v === '' ? { empty: true } : {}) })) }))
 }
 
 // isi lengkap untuk spreadsheet (pilihan pemilik: nilai ikut ditulis); hanya dipakai sinkronisasi di server
@@ -151,6 +154,163 @@ export function setCredType(names: string[], type: string): CredGroup[] {
   writeMeta(meta)
   changed?.()
   return listCreds()
+}
+
+// ---- Struktur lewat CLI (agen boleh): ganti nama grup/kunci, pindah kunci antar grup, tambah kunci kosong, hapus.
+// Nilai tidak pernah keluar dari sini: dipindah apa adanya di dalam berkas. Tiap operasi menyimpan cadangan dulu (`itsvibes cred undo`).
+
+interface Snapshot { at: string; label: string; creds: Store; meta: Meta }
+
+function snapshot(label: string) {
+  fs.mkdirSync(HISTORY_DIR, { recursive: true, mode: 0o700 })
+  const at = new Date().toISOString()
+  const file = path.join(HISTORY_DIR, `${at.replace(/[:.]/g, '-')}.json`)
+  fs.writeFileSync(file, JSON.stringify({ at, label, creds: read(), meta: readMeta() } satisfies Snapshot), { mode: 0o600 })
+  const all = fs.readdirSync(HISTORY_DIR).filter(f => f.endsWith('.json')).sort()
+  for (const old of all.slice(0, Math.max(0, all.length - HISTORY_KEEP))) fs.rmSync(path.join(HISTORY_DIR, old), { force: true })
+}
+
+const now = () => new Date().toISOString()
+const groupName = (n: string) => {
+  if (!NAME.test(n)) throw new CredError(`Nama grup "${n}" tidak valid: huruf kecil, angka, - dan _ (maksimal 32, diawali huruf/angka)`)
+  return n
+}
+const keyName = (k: string) => {
+  if (!KEY.test(k)) throw new CredError(`Nama kunci "${k}" tidak valid: huruf, angka, dan _ (diawali huruf, maksimal 40)`)
+  return k.toUpperCase()
+}
+function need(all: Store, g: string) {
+  if (!(g in all)) throw new CredError(`Grup ${g} tidak ada. Lihat: itsvibes cred list`, 404)
+  return all[g]
+}
+
+// satu perubahan struktur: cadangan, ubah salinan, tulis berkas dan meta, beri tahu sinkronisasi
+function mutate(label: string, fn: (all: Store, meta: Meta) => void): CredGroup[] {
+  const all = read()
+  const meta = readMeta()
+  fn(all, meta)
+  snapshot(label)
+  write(all)
+  for (const g of Object.keys(meta)) if (!(g in all)) delete meta[g]
+  writeMeta(meta)
+  changed?.()
+  return listCreds()
+}
+
+export function renameGroup(from: string, to: string): CredGroup[] {
+  return mutate(`rename ${from} ${to}`, (all, meta) => {
+    need(all, from)
+    groupName(to)
+    if (to === 'google') throw new CredError('Nama google dipakai koneksi Google. Pilih nama lain')
+    if (to in all) throw new CredError(`Grup ${to} sudah ada. Pindahkan kuncinya dengan: itsvibes cred key move ${from} <KUNCI...> ${to}`, 409)
+    all[to] = all[from]
+    delete all[from]
+    meta[to] = { type: meta[from]?.type ?? DEFAULT_TYPE, updated: meta[from]?.updated ?? now() }
+  })
+}
+
+export function renameKey(group: string, from: string, to: string): CredGroup[] {
+  return mutate(`key rename ${group} ${from} ${to}`, (all, meta) => {
+    const g = need(all, group)
+    const a = keyName(from)
+    const b = keyName(to)
+    if (!(a in g)) throw new CredError(`Kunci ${a} tidak ada di grup ${group}`, 404)
+    if (b in g) throw new CredError(`Kunci ${b} sudah ada di grup ${group}`, 409)
+    // urutan kunci dipertahankan
+    all[group] = Object.fromEntries(Object.entries(g).map(([k, v]) => (k === a ? [b, v] : [k, v])))
+    meta[group] = { type: meta[group]?.type ?? DEFAULT_TYPE, updated: now() }
+  })
+}
+
+// pindah satu atau beberapa kunci ke grup lain (dibuat bila belum ada); grup asal yang jadi kosong dihapus
+export function moveKeys(from: string, keys: string[], to: string, opts: { as?: string; type?: string } = {}): CredGroup[] {
+  return mutate(`key move ${from} ${keys.join(',')} ${to}`, (all, meta) => {
+    const src = need(all, from)
+    groupName(to)
+    if (from === to) throw new CredError('Grup asal dan tujuan sama. Untuk ganti nama kunci pakai: itsvibes cred key rename')
+    if (to === 'google') throw new CredError('Nama google dipakai koneksi Google. Pilih nama lain')
+    const ks = keys.map(keyName)
+    if (!ks.length) throw new CredError('Sebutkan minimal satu kunci')
+    if (opts.as !== undefined && ks.length !== 1) throw new CredError('--as hanya untuk memindahkan satu kunci')
+    const fresh = !(to in all)
+    const dst = all[to] ?? {}
+    for (const k of ks) {
+      if (!(k in src)) throw new CredError(`Kunci ${k} tidak ada di grup ${from}`, 404)
+      const target = opts.as !== undefined ? keyName(opts.as) : k
+      if (target in dst) throw new CredError(`Kunci ${target} sudah ada di grup ${to}. Pakai --as=NAMA_LAIN atau ganti namanya dulu`, 409)
+      dst[target] = src[k]
+      delete src[k]
+    }
+    all[to] = dst
+    meta[to] = { type: fresh ? normType(opts.type ?? meta[from]?.type) : opts.type !== undefined ? normType(opts.type) : (meta[to]?.type ?? DEFAULT_TYPE), updated: now() }
+    if (Object.keys(src).length) meta[from] = { type: meta[from]?.type ?? DEFAULT_TYPE, updated: now() }
+    else delete all[from]
+  })
+}
+
+// kunci baru tanpa nilai (Aan yang mengisinya di tab Cred); grup dibuat bila belum ada
+export function addKeys(group: string, keys: string[], type?: string): CredGroup[] {
+  return mutate(`key add ${group} ${keys.join(',')}`, (all, meta) => {
+    groupName(group)
+    if (group === 'google') throw new CredError('Nama google dipakai koneksi Google. Pilih nama lain')
+    const ks = keys.map(keyName)
+    if (!ks.length) throw new CredError('Sebutkan minimal satu kunci')
+    const fresh = !(group in all)
+    const g = all[group] ?? {}
+    for (const k of ks) {
+      if (k in g) throw new CredError(`Kunci ${k} sudah ada di grup ${group}`, 409)
+      g[k] = ''
+    }
+    all[group] = g
+    meta[group] = { type: type !== undefined ? normType(type) : fresh ? DEFAULT_TYPE : (meta[group]?.type ?? DEFAULT_TYPE), updated: now() }
+  })
+}
+
+export function deleteKeys(group: string, keys: string[]): CredGroup[] {
+  return mutate(`key delete ${group} ${keys.join(',')}`, (all, meta) => {
+    const g = need(all, group)
+    const ks = keys.map(keyName)
+    if (!ks.length) throw new CredError('Sebutkan minimal satu kunci')
+    for (const k of ks) {
+      if (!(k in g)) throw new CredError(`Kunci ${k} tidak ada di grup ${group}`, 404)
+      delete g[k]
+    }
+    if (!Object.keys(g).length) delete all[group]
+    else meta[group] = { type: meta[group]?.type ?? DEFAULT_TYPE, updated: now() }
+  })
+}
+
+export function removeGroup(group: string): CredGroup[] {
+  return mutate(`delete ${group}`, all => {
+    need(all, group)
+    delete all[group]
+  })
+}
+
+// daftar cadangan terbaru dulu (tanpa isi), dan pemulihan cadangan terakhir. Cadangan yang dipulihkan dihapus,
+// jadi undo berulang mundur satu langkah tiap kali.
+export function credHistory(): { at: string; label: string }[] {
+  try {
+    return fs.readdirSync(HISTORY_DIR).filter(f => f.endsWith('.json')).sort().reverse().map(f => {
+      const s = JSON.parse(fs.readFileSync(path.join(HISTORY_DIR, f), 'utf8')) as Snapshot
+      return { at: s.at, label: s.label }
+    })
+  } catch {
+    return []
+  }
+}
+
+export function undoCred(): { label: string; groups: CredGroup[] } {
+  const files = fs.existsSync(HISTORY_DIR) ? fs.readdirSync(HISTORY_DIR).filter(f => f.endsWith('.json')).sort() : []
+  const last = files.pop()
+  if (!last) throw new CredError('Tidak ada perubahan yang bisa dibatalkan', 404)
+  const file = path.join(HISTORY_DIR, last)
+  const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Snapshot
+  write(s.creds)
+  writeMeta(s.meta)
+  fs.rmSync(file, { force: true })
+  changed?.()
+  return { label: s.label, groups: listCreds() }
 }
 
 export function deleteCred(name: string): CredGroup[] {
@@ -263,18 +423,19 @@ export function scrub(text: string, env: Record<string, string>): string {
 }
 
 // Penjaga di runner: tolak alat agen yang membaca berkas kredensial langsung. Berlaku juga di mode bypass karena lewat hook.
-const CRED_NAMES = /creds\.json|cred-lock\.json|google\.env/
+const CRED_NAMES = /creds\.json|cred-lock\.json|google\.env|cred-history/
 export function touchesCredFile(tool: string, input: Record<string, unknown>): boolean {
   if (tool === 'Bash' || tool === 'PowerShell') return CRED_NAMES.test(String(input.command ?? ''))
   const target = [input.file_path, input.path, input.notebook_path].find((p): p is string => typeof p === 'string')
   if (!target) return CRED_NAMES.test(String(input.pattern ?? ''))
   const abs = path.resolve(target)
-  // berkasnya sendiri (kredensial atau hash password), atau folder induknya (Grep/Glob menyapu isinya)
-  return [CRED_FILE, LOCK_FILE, GOOGLE_ENV].some(f => abs === f || f.startsWith(abs + path.sep))
+  // berkasnya sendiri (kredensial, hash password, koneksi Google), folder induknya (Grep/Glob menyapu isinya), atau isi folder cadangan
+  return [CRED_FILE, LOCK_FILE, GOOGLE_ENV, HISTORY_DIR].some(f => abs === f || f.startsWith(abs + path.sep)) || abs.startsWith(HISTORY_DIR + path.sep)
 }
 
 export const CRED_PROMPT = `Kredensial (URL, user, password, token) tersimpan di server dan SENGAJA tidak boleh kamu baca. Jangan membuka berkas kredensial, jangan meminta pengguna menempelkannya, jangan mencetak isi variabelnya.
 Untuk memakainya: \`itsvibes cred list\` menampilkan nama variabel yang tersedia (tanpa nilai, contoh ODOO_URL, ODOO_DB, ODOO_USER, ODOO_PASSWORD). \`itsvibes cred run -- <perintah>\` menjalankan perintah dengan semua variabel itu sebagai environment; keluarannya disensor otomatis.
 Satu argumen = dijalankan lewat shell, jadi variabel bisa dipakai langsung: itsvibes cred run 'curl -s -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/web/session/authenticate"'. Untuk skrip: itsvibes cred run -- python3 skrip.py (skrip membaca os.environ["ODOO_PASSWORD"]) atau itsvibes cred run -- python3 - <<'EOF' ... EOF. Batasi grup dengan --use=odoo,email.
+Struktur kredensial juga boleh kamu atur tanpa melihat nilainya (nilai ikut pindah di server, spreadsheet ikut berubah; jangan menulis ke spreadsheet langsung): \`itsvibes cred rename <grup> <baru>\`, \`itsvibes cred delete <grup>\`, \`itsvibes cred key add|rename|move|delete ...\` (lihat \`itsvibes\` tanpa argumen), dan \`itsvibes cred undo\` membatalkan perubahan terakhir. Nama variabel = GRUP_KUNCI, jadi ikut berubah saat grup atau kunci diganti namanya; beri tahu pengguna variabel lama yang tidak berlaku lagi. Hapus hanya bila diminta jelas.
 Kategori (jenis) grup juga boleh kamu atur: \`itsvibes cred type\` menampilkan grup per jenis, \`itsvibes cred type <grup...> <jenis>\` memindahkan grup ke jenis itu (jenis baru terbentuk sendiri; nilai tidak disentuh).
 Tata letak spreadsheet kredensial di Google Drive (kolom, warna, lebar, gabung sel, filter) boleh kamu ubah: \`itsvibes cred layout\` menampilkan JSON dan penjelasannya, \`itsvibes cred layout set '{"headerColor":"#1f4e79"}'\` mengubah sebagian, server lalu menyinkronkan ulang spreadsheet; isi sel jangan dibaca.`

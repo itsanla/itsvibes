@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createPairCode } from './auth.ts'
 import { CLAUDE_BIN } from './config.ts'
 import { LAYOUT_HELP, loadLayout, resetLayout, setLayout } from './credlayout.ts'
-import { CredError, credEnv, listCreds, scrub, setCredType } from './creds.ts'
+import { CredError, addKeys, credEnv, credHistory, deleteKeys, listCreds, moveKeys, removeGroup, renameGroup, renameKey, scrub, setCredType, undoCred } from './creds.ts'
 import { gatewaySources, importCredentials } from './gateway.ts'
 import { RESERVED_IDS, accountDir, extraAccounts, hasLogin, prepareAccount, saveExtraAccounts, sourceEnv, type AccountType } from './sources.ts'
 import { deviceLogin } from './xai.ts'
@@ -19,6 +19,14 @@ const USAGE = `Pakai:
   itsvibes cred list                                       nama variabel kredensial (halaman Cred), tanpa nilainya
   itsvibes cred run [--use=grup,grup] -- <perintah...>     jalankan perintah dengan variabel kredensial sebagai environment, keluaran disensor
                                                            (satu argumen = lewat shell: itsvibes cred run 'curl -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/..."')
+  itsvibes cred rename <grup> <grup-baru>                  ganti nama grup (variabel ikut berganti: GRUP_KUNCI)
+  itsvibes cred delete <grup>                              hapus grup beserta nilainya
+  itsvibes cred key add <grup> <KUNCI...> [--type=jenis]   tambah kunci kosong (grup dibuat bila belum ada); nilainya diisi di tab Cred
+  itsvibes cred key rename <grup> <KUNCI> <KUNCI_BARU>     ganti nama kunci
+  itsvibes cred key move <grup> <KUNCI...> <grup-tujuan> [--as=KUNCI_BARU] [--type=jenis]
+                                                           pindahkan kunci beserta nilainya ke grup lain (dibuat bila belum ada)
+  itsvibes cred key delete <grup> <KUNCI...>               hapus kunci beserta nilainya
+  itsvibes cred undo                                       batalkan perubahan struktur terakhir (rename, key, delete); history = daftar cadangan
   itsvibes cred type                                       grup per jenis (kategori: folder di sidebar, sheet di spreadsheet)
   itsvibes cred type <grup...> <jenis>                     pindahkan grup ke jenis itu; jenis baru terbentuk sendiri
   itsvibes cred layout                                     tata letak spreadsheet kredensial (JSON) dan penjelasan kuncinya
@@ -150,6 +158,58 @@ if (group === 'pair') {
   for (const g of all) console.log(`${g.name}\t${g.fields.map(f => f.variable).join(' ')}`)
 } else if (group === 'cred' && cmd === 'run') {
   process.exit(await credRun(rest))
+} else if (group === 'cred' && ['rename', 'delete', 'key', 'undo', 'history'].includes(cmd)) {
+  // struktur saja: nilai dipindah di dalam berkas dan tidak pernah dicetak. Agen boleh memakainya.
+  const before = new Set(listCreds().flatMap(g => g.fields.map(f => f.variable)))
+  const { named, rest: pos } = flags(rest)
+  const show = (gs: ReturnType<typeof listCreds>, touched: string[]) => {
+    for (const g of gs.filter(x => touched.includes(x.name))) {
+      console.log(`${g.name}\t[${g.type}]\t${g.fields.map(f => f.variable + (f.empty ? '(kosong)' : '')).join(' ')}`)
+    }
+    const after = new Set(gs.flatMap(g => g.fields.map(f => f.variable)))
+    const gone = [...before].filter(v => !after.has(v))
+    const added = [...after].filter(v => !before.has(v))
+    if (gone.length) console.log(`Variabel lama yang tidak berlaku lagi: ${gone.join(' ')}`)
+    if (added.length) console.log(`Variabel baru: ${added.join(' ')}`)
+    console.log('Tersimpan (cadangan dibuat; batalkan dengan itsvibes cred undo). Spreadsheet disinkron ulang server dalam beberapa detik.')
+  }
+  const usage = (u: string): never => fail(`Pakai: itsvibes cred ${u}`)
+  try {
+    if (cmd === 'rename') {
+      if (pos.length !== 2) usage('rename <grup> <grup-baru>')
+      show(renameGroup(pos[0], pos[1]), [pos[1]])
+    } else if (cmd === 'delete') {
+      if (pos.length !== 1) usage('delete <grup>')
+      show(removeGroup(pos[0]), [])
+    } else if (cmd === 'undo') {
+      const r = undoCred()
+      console.log(`Dibatalkan: ${r.label}`)
+      for (const g of r.groups) console.log(`${g.name}\t[${g.type}]\t${g.fields.map(f => f.variable).join(' ')}`)
+    } else if (cmd === 'history') {
+      const h = credHistory()
+      if (!h.length) console.log('Belum ada cadangan.')
+      for (const x of h) console.log(`${x.at}\t${x.label}`)
+    } else {
+      const [sub, g, ...args] = pos
+      const type = named.get('type')
+      if (sub === 'add') {
+        if (!g || !args.length) usage('key add <grup> <KUNCI...> [--type=jenis]')
+        show(addKeys(g, args, type), [g])
+      } else if (sub === 'rename') {
+        if (!g || args.length !== 2) usage('key rename <grup> <KUNCI> <KUNCI_BARU>')
+        show(renameKey(g, args[0], args[1]), [g])
+      } else if (sub === 'move') {
+        if (!g || args.length < 2) usage('key move <grup> <KUNCI...> <grup-tujuan> [--as=KUNCI_BARU] [--type=jenis]')
+        const to = args[args.length - 1]
+        show(moveKeys(g, args.slice(0, -1), to, { as: named.get('as'), type }), [g, to])
+      } else if (sub === 'delete') {
+        if (!g || !args.length) usage('key delete <grup> <KUNCI...>')
+        show(deleteKeys(g, args), [g])
+      } else usage('key add|rename|move|delete ...')
+    }
+  } catch (e) {
+    fail(e instanceof CredError ? e.message : String(e))
+  }
 } else if (group === 'cred' && cmd === 'type') {
   // hanya label, tidak berisi rahasia: agen boleh memindahkan grup antar jenis
   const show = (all: ReturnType<typeof listCreds>) => {
