@@ -32,7 +32,7 @@ export default function CredView() {
         {g && !list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
         {g && list && !group ? <div className="iv-fv-note err">Grup &quot;{g}&quot; tidak ditemukan.</div> : null}
         {group ? <RevealBar /> : null}
-        {!g || g.startsWith('google') ? <GoogleConnect key={g ?? 'baru'} group={g} /> : null}
+        {!g || g.startsWith('google') ? <GoogleConnect key={`google:${g ?? 'baru'}`} group={g} /> : null}
         {!g || group ? <CredForm key={g ?? 'baru'} group={group} /> : null}
       </div>
     </div>

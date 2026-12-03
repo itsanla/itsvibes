@@ -17,7 +17,7 @@ import { OFFICE, officePdf } from './preview.ts'
 import { foldersApi } from './folders.ts'
 import { lastApi } from './last.ts'
 import { credLockApi, credsApi } from './creds.ts'
-import { googleApi } from './googleoauth.ts'
+import { CALLBACK_PATH, googleApi, googleCallback } from './googleoauth.ts'
 import { projectsApi } from './projects.ts'
 import { searchSessions } from './search.ts'
 import { attachTerminal, setTerminalEnabled, terminalEnabled } from './terminal.ts'
@@ -305,6 +305,11 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { token, version: VERSION })
     }
     if (url.pathname === '/download' || url.pathname.startsWith('/download/')) return download(url, res)
+    // jalur balik login Google (tanpa token itsvibes; dijaga state + PKCE), lalu kembali ke halaman Cred
+    if (url.pathname === CALLBACK_PATH) {
+      res.writeHead(302, { location: await googleCallback(url.searchParams), 'cache-control': 'no-store' })
+      return res.end()
+    }
     if (url.pathname.startsWith('/api/')) {
       if (!authed(req, url)) {
         await new Promise(r => setTimeout(r, 500))

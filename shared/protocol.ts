@@ -43,7 +43,8 @@ export interface CredGroup { name: string; fields: CredField[] }
 // hanya dikirim setelah password halaman Cred benar (tombol Tampilkan)
 export interface CredReveal { name: string; fields: (CredField & { value: string })[] }
 // setup OAuth2 Google di halaman Cred: sudah ada berkas client, sudah login, dan akun yang terhubung (tanpa nilai rahasia apa pun)
-export interface GoogleStatus { name: string; client: boolean; connected: boolean; email: string | null }
+// auto = alamat balik mengarah ke itsvibes (client Web), jadi login cukup satu klik; selain itu cara tempel
+export interface GoogleStatus { name: string; client: boolean; connected: boolean; email: string | null; redirect: string | null; auto: boolean }
 // git: kode git status (M, A, D, R, U, ?) untuk berkas, '*' untuk folder yang isinya berubah
 // hidden: disembunyikan bawaan (node_modules, .git, ...) atau cocok dengan .gitignore; hanya terkirim saat diminta semua
 // count: jumlah isi folder, tidak ada kalau folder induknya terlalu besar untuk dihitung
