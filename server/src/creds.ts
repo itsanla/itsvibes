@@ -289,6 +289,27 @@ export function removeGroup(group: string): CredGroup[] {
   })
 }
 
+// impor massal beserta nilainya (mis. migrasi dari Vaultwarden oleh skrip yang nilainya tidak pernah dicetak): grup baru sekaligus,
+// satu cadangan untuk semuanya jadi `itsvibes cred undo` membatalkan seluruh impor. Grup yang sudah ada tidak ditimpa: ditolak semua
+export function importGroups(label: string, groups: { name: string; type: string; fields: Record<string, string> }[]): number {
+  mutate(label, (all, meta) => {
+    for (const g of groups) {
+      if (!NAME.test(g.name) || g.name === 'google') throw new CredError(`Nama grup ${g.name} tidak valid`)
+      if (all[g.name]) throw new CredError(`Grup ${g.name} sudah ada`)
+      const fields: Record<string, string> = {}
+      for (const [k, v] of Object.entries(g.fields)) {
+        if (!KEY.test(k)) throw new CredError(`Nama kunci ${k} di grup ${g.name} tidak valid`)
+        if (typeof v !== 'string' || v === '') throw new CredError(`Kunci ${k} di grup ${g.name} kosong`)
+        fields[k.toUpperCase()] = v
+      }
+      if (!Object.keys(fields).length) throw new CredError(`Grup ${g.name} tanpa kunci`)
+      all[g.name] = fields
+      meta[g.name] = { type: normType(g.type), updated: now() }
+    }
+  })
+  return groups.length
+}
+
 // daftar cadangan terbaru dulu (tanpa isi), dan pemulihan cadangan terakhir. Cadangan yang dipulihkan dihapus,
 // jadi undo berulang mundur satu langkah tiap kali.
 export function credHistory(): { at: string; label: string }[] {
