@@ -45,7 +45,8 @@ export const varName = (group: string, key: string) => `${group}_${key}`.toUpper
 
 // jenis bawaan (folder di sidebar, sheet di spreadsheet); jenis lain boleh diketik sendiri
 export const DEFAULT_TYPE = 'Lainnya'
-export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', DEFAULT_TYPE]
+// jenis umum: selalu tampil sebagai folder di sidebar walau masih kosong (Lainnya hanya bila ada isinya)
+export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', 'Database', 'Email', DEFAULT_TYPE]
 
 // isian awal untuk grup baru
 export const PRESETS: { label: string; name: string; type: string; keys: string[] }[] = [

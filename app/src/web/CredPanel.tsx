@@ -26,7 +26,7 @@ export default function CredPanel() {
       </div>
     )
   }
-  const byType = new Map<string, CredGroup[]>()
+  const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== DEFAULT_TYPE).map(t => [t, []]))
   for (const g of list ?? []) byType.set(g.type || DEFAULT_TYPE, [...(byType.get(g.type || DEFAULT_TYPE) ?? []), g])
   const types = [...byType.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const toggle = (t: string) => setClosed(s => {
@@ -79,7 +79,7 @@ export default function CredPanel() {
                 <span className="iv-tree-count">{byType.get(t)?.length}</span>
               </>
             ), 2)}
-            {closed.has(t) ? null : byType.get(t)?.map(g => row(g.name, onCred && params.g === g.name, () => router.push(`/cred?g=${encodeURIComponent(g.name)}`), (
+            {closed.has(t) || !byType.get(t)?.length ? null : byType.get(t)?.map(g => row(g.name, onCred && params.g === g.name, () => router.push(`/cred?g=${encodeURIComponent(g.name)}`), (
               <>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={15} /></span>
                 <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span><span className="iv-short-path">{g.fields.length} variabel</span></span>
