@@ -59,6 +59,8 @@ export const DEFAULT_TYPE = 'JAVAN'
 // server lama (sebelum restart) masih mengirim nama bawaan lama
 export const typeOf = (t?: string) => (!t || t === 'Lainnya' ? DEFAULT_TYPE : t)
 // jenis umum: selalu tampil sebagai folder di sidebar walau masih kosong (JAVAN hanya bila ada isinya)
+// jenis TOTP: grup berisi kunci SEED (base32 atau otpauth://), kodenya dihitung di tab Cred
+export const TOTP_TYPE = 'TOTP'
 export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', 'Database', 'Email', DEFAULT_TYPE]
 
 // isian awal untuk grup baru
@@ -66,4 +68,5 @@ export const PRESETS: { label: string; name: string; type: string; keys: string[
   { label: 'Odoo', name: 'odoo', type: DEFAULT_TYPE, keys: ['URL', 'DB', 'USER', 'PASSWORD'] },
   { label: 'Email', name: 'email', type: DEFAULT_TYPE, keys: ['HOST', 'USER', 'PASSWORD'] },
   { label: 'API token', name: 'api', type: 'PAT', keys: ['URL', 'TOKEN'] },
+  { label: 'TOTP', name: 'akun', type: 'TOTP', keys: ['USER', 'SEED'] },
 ]

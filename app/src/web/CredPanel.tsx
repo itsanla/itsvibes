@@ -2,8 +2,9 @@ import { router, useGlobalSearchParams, usePathname } from 'expo-router'
 import { useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import { DEFAULT_TYPE, TYPES, typeOf, useCreds } from './creds'
-import { I } from './ui'
+import { DEFAULT_TYPE, TOTP_TYPE, TYPES, typeOf, useCreds } from './creds'
+import { TotpInline } from './TotpCode'
+import { I, copyText } from './ui'
 
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
 // SSH, TOTP, ...) sebagai folder yang bisa dilipat. Isinya diedit di area utama (CredView).
@@ -13,7 +14,7 @@ const rank = (t: string) => (t === DEFAULT_TYPE ? 1e3 : TYPES.includes(t) ? TYPE
 
 export default function CredPanel() {
   const c = useClient()
-  const { list, err, missing } = useCreds(c)
+  const { list, err, missing, revealed } = useCreds(c)
   const onCred = usePathname() === '/cred'
   const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string }>()
   const [open, setOpen] = useState<Set<string>>(() => new Set()) // folder terbuka; bawaan semua tertutup
@@ -84,7 +85,7 @@ export default function CredPanel() {
             {!isOpen(t) || !byType.get(t)?.length ? null : byType.get(t)?.map(g => row(g.name, onCred && params.g === g.name, () => router.push(`/cred?g=${encodeURIComponent(g.name)}`), (
               <>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={15} /></span>
-                <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span><span className="iv-short-path">{g.fields.length} variabel</span></span>
+                <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span>{t === TOTP_TYPE && revealed && g.fields.some(f => f.key === 'SEED') ? <TotpInline seed={revealed[g.name]?.SEED} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} /> : <span className="iv-short-path">{g.fields.length} variabel</span>}</span>
               </>
             ), 26))}
           </div>

@@ -20,6 +20,8 @@ export const META_FILE = path.join(CONFIG_DIR, 'cred-meta.json')
 export const HISTORY_DIR = path.join(CONFIG_DIR, 'cred-history')
 const HISTORY_KEEP = 30
 export const DEFAULT_TYPE = 'JAVAN'
+const TOTP_TYPE = 'TOTP' // grup jenis ini berisi kunci SEED; tab Cred menghitung kode 6 digitnya
+const SEED_MASK = '(seed TOTP: tidak ditulis ke spreadsheet)'
 
 export class CredError extends Error {
   status: number
@@ -103,7 +105,8 @@ export function credsForSync(): { name: string; type: string; updated: string; f
       name,
       type: meta[name]?.type ?? DEFAULT_TYPE,
       updated: meta[name]?.updated ?? '',
-      fields: Object.entries(f).map(([key, value]) => ({ key, variable: varName(name, key), value })),
+      // seed TOTP tidak ikut ke spreadsheet: bocornya seed sama dengan bocornya faktor kedua, dan kodenya cukup dilihat di tab Cred
+      fields: Object.entries(f).map(([key, value]) => ({ key, variable: varName(name, key), value: key === 'SEED' && meta[name]?.type === TOTP_TYPE ? SEED_MASK : value })),
     }))
 }
 
@@ -460,5 +463,6 @@ export const CRED_PROMPT = `Kredensial (URL, user, password, token) tersimpan di
 Untuk memakainya: \`itsvibes cred list\` menampilkan nama variabel yang tersedia (tanpa nilai, contoh ODOO_URL, ODOO_DB, ODOO_USER, ODOO_PASSWORD). \`itsvibes cred run -- <perintah>\` menjalankan perintah dengan semua variabel itu sebagai environment; keluarannya disensor otomatis.
 Satu argumen = dijalankan lewat shell, jadi variabel bisa dipakai langsung: itsvibes cred run 'curl -s -u "$ODOO_USER:$ODOO_PASSWORD" "$ODOO_URL/web/session/authenticate"'. Untuk skrip: itsvibes cred run -- python3 skrip.py (skrip membaca os.environ["ODOO_PASSWORD"]) atau itsvibes cred run -- python3 - <<'EOF' ... EOF. Batasi grup dengan --use=odoo,email.
 Struktur kredensial juga boleh kamu atur tanpa melihat nilainya (nilai ikut pindah di server, spreadsheet ikut berubah; jangan menulis ke spreadsheet langsung): \`itsvibes cred rename <grup> <baru>\`, \`itsvibes cred delete <grup>\`, \`itsvibes cred key add|rename|move|delete ...\` (lihat \`itsvibes\` tanpa argumen), dan \`itsvibes cred undo\` membatalkan perubahan terakhir. Nama variabel = GRUP_KUNCI, jadi ikut berubah saat grup atau kunci diganti namanya; beri tahu pengguna variabel lama yang tidak berlaku lagi. Hapus hanya bila diminta jelas.
+Grup berjenis TOTP menyimpan seed di kunci SEED (base32 atau otpauth://); kode 6 digitnya dilihat Aan di tab Cred. Kalau tugas butuh kode OTP, hitung di dalam skrip yang dijalankan lewat \`itsvibes cred run\` dari \$GRUP_SEED dan jangan cetak seed-nya.
 Kategori (jenis) grup juga boleh kamu atur: \`itsvibes cred type\` menampilkan grup per jenis, \`itsvibes cred type <grup...> <jenis>\` memindahkan grup ke jenis itu (jenis baru terbentuk sendiri; nilai tidak disentuh).
 Tata letak spreadsheet kredensial di Google Drive (kolom, warna, lebar, gabung sel, filter) boleh kamu ubah: \`itsvibes cred layout\` menampilkan JSON dan penjelasannya, \`itsvibes cred layout set '{"headerColor":"#1f4e79"}'\` mengubah sebagian, server lalu menyinkronkan ulang spreadsheet; isi sel jangan dibaca.`

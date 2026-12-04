@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredSettings from './CredSettings'
-import { DEFAULT_TYPE, PRESETS, TYPES, typeOf, setCreds, setRevealed, useCreds, varName } from './creds'
+import { DEFAULT_TYPE, PRESETS, TOTP_TYPE, TYPES, typeOf, setCreds, setRevealed, useCreds, varName } from './creds'
+import { TotpCard } from './TotpCode'
 import { I, copyText, setUI, useUI } from './ui'
 
 // Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
@@ -34,10 +35,18 @@ export default function CredView() {
         {g && !list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
         {g && list && !group ? <div className="iv-fv-note err">Grup &quot;{g}&quot; tidak ditemukan.</div> : null}
         {group ? <RevealBar /> : null}
+        {group && typeOf(group.type) === TOTP_TYPE && group.fields.some(f => f.key === 'SEED') ? <TotpCodeBox group={group.name} /> : null}
         {!g || group ? <CredForm key={g ?? 'baru'} group={group} /> : null}
       </div>
     </div>
   )
+}
+
+// kode TOTP berjalan untuk grup jenis TOTP; seed hanya ada di browser setelah Tampilkan
+function TotpCodeBox({ group }: { group: string }) {
+  const c = useClient()
+  const { revealed } = useCreds(c)
+  return <TotpCard seed={revealed ? revealed[group]?.SEED ?? '' : undefined} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} />
 }
 
 // tombol Tampilkan: minta password halaman Cred (membuatnya kalau belum ada), lalu membuka nilai semua grup

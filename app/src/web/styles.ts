@@ -492,6 +492,11 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-cred-reveal-form { flex-direction: column; gap: 8px; padding: 12px; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); }
 .iv-cred-use { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .iv-cred-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.iv-totp-inline { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; } .iv-totp-inline small { font-weight: 500; color: var(--faint); font-size: 10.5px; } .iv-totp-inline.low { color: var(--err); }
+.iv-totp-card { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); max-width: 760px; margin: 0 auto 4px; box-sizing: border-box; }
+.iv-totp-code { font-family: var(--mono); font-size: 32px; font-weight: 800; letter-spacing: 2px; color: var(--accent); font-variant-numeric: tabular-nums; } .iv-totp-code.low { color: var(--err); }
+.iv-totp-meta { flex: 1; min-width: 80px; display: flex; flex-direction: column; gap: 6px; color: var(--dim); font-size: 12px; }
+.iv-totp-bar { height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; } .iv-totp-bar span { display: block; height: 100%; background: var(--accent); transition: width 1s linear; } .iv-totp-bar span.low { background: var(--err); }
 .iv-cred-sync-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
 .iv-cred-sync-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .iv-cred-picker { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
