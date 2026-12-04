@@ -169,6 +169,7 @@ export function setCredType(names: string[], type: string): CredGroup[] {
   if (missing.length) throw new CredError(`Grup tidak ada: ${missing.join(', ')}. Lihat: itsvibes cred type`, 404)
   if (!type.trim()) throw new CredError('Nama jenis kosong')
   const meta = readMeta()
+  snapshot(`type ${names.join(',')} ${normType(type)}`) // jenis juga bisa dibatalkan dengan `itsvibes cred undo`
   for (const n of names) meta[n] = { type: normType(type), updated: meta[n]?.updated ?? '' }
   writeMeta(meta)
   changed?.()
