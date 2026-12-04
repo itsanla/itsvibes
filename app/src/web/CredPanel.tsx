@@ -16,7 +16,7 @@ export default function CredPanel() {
   const { list, err, missing } = useCreds(c)
   const onCred = usePathname() === '/cred'
   const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string }>()
-  const [closed, setClosed] = useState<Set<string>>(() => new Set())
+  const [open, setOpen] = useState<Set<string>>(() => new Set()) // folder terbuka; bawaan semua tertutup
   if (missing) {
     return (
       <div className="iv-list">
@@ -29,12 +29,14 @@ export default function CredPanel() {
   const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== DEFAULT_TYPE).map(t => [t, []]))
   for (const g of list ?? []) byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
   const types = [...byType.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  const toggle = (t: string) => setClosed(s => {
+  const toggle = (t: string) => setOpen(s => {
     const n = new Set(s)
     if (n.has(t)) n.delete(t)
     else n.add(t)
     return n
   })
+  // folder yang berisi grup yang sedang dibuka ikut terbuka, supaya tidak hilang dari pandangan setelah muat ulang
+  const isOpen = (t: string) => open.has(t) || (onCred && !!params.g && !!byType.get(t)?.some(g => g.name === params.g))
   const row = (key: string, active: boolean, go: () => void, body: React.ReactNode, indent = 6) => (
     <div
       key={key}
@@ -73,13 +75,13 @@ export default function CredPanel() {
           <div key={t} className="iv-cred-folder">
             {row(`t:${t}`, false, () => toggle(t), (
               <>
-                <span className="iv-tree-chev"><I n={closed.has(t) ? 'chevronRight' : 'chevronDown'} s={14} /></span>
+                <span className="iv-tree-chev"><I n={isOpen(t) ? 'chevronDown' : 'chevronRight'} s={14} /></span>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="folder" s={16} /></span>
                 <span className="iv-tree-name"><span className="iv-short-label">{t}</span></span>
                 <span className="iv-tree-count">{byType.get(t)?.length}</span>
               </>
             ), 2)}
-            {closed.has(t) || !byType.get(t)?.length ? null : byType.get(t)?.map(g => row(g.name, onCred && params.g === g.name, () => router.push(`/cred?g=${encodeURIComponent(g.name)}`), (
+            {!isOpen(t) || !byType.get(t)?.length ? null : byType.get(t)?.map(g => row(g.name, onCred && params.g === g.name, () => router.push(`/cred?g=${encodeURIComponent(g.name)}`), (
               <>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={15} /></span>
                 <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span><span className="iv-short-path">{g.fields.length} variabel</span></span>
