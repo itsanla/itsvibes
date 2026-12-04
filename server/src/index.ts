@@ -16,7 +16,7 @@ import { Hub } from './runner.ts'
 import { OFFICE, officePdf } from './preview.ts'
 import { foldersApi } from './folders.ts'
 import { lastApi } from './last.ts'
-import { CRED_FILE, META_FILE, credLockApi, credsApi } from './creds.ts'
+import { CRED_FILE, META_FILE, credLockApi, credsApi, totpFeed } from './creds.ts'
 import { CALLBACK_PATH, googleApi, googleCallback } from './googleoauth.ts'
 import { credSyncApi, startCredSync } from './credsync.ts'
 import { projectsApi } from './projects.ts'
@@ -345,6 +345,11 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/creds' || url.pathname.startsWith('/api/creds/')) {
         const method = req.method ?? 'GET'
         return json(res, ...credsApi(method, decodeURIComponent(url.pathname.slice('/api/creds/'.length)), method === 'GET' || method === 'DELETE' ? {} : await body(req)))
+      }
+      // kode TOTP berjalan (tanpa seed dan tanpa password halaman)
+      if (url.pathname === '/api/cred-totp') {
+        if (req.method !== 'GET') return json(res, 405, { error: 'Gunakan GET' })
+        return json(res, 200, totpFeed())
       }
       // tombol Tampilkan: password halaman Cred (dibuat sekali) dan pembukaan nilai tersimpan
       if (url.pathname === '/api/cred-lock' || url.pathname === '/api/cred-reveal') {

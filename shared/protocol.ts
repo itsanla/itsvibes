@@ -42,6 +42,9 @@ export interface FolderShortcut { id: string; label: string; path: string }
 export interface CredField { key: string; variable: string; empty?: boolean }
 // type = jenis (PAT, MCP, OAuth, SSH, TOTP, ...): folder di sidebar dan sheet di spreadsheet
 export interface CredGroup { name: string; type: string; fields: CredField[] }
+// kode TOTP berjalan per grup berjenis TOTP; seed tidak pernah ikut. expires = ms saat kode berganti, now = jam server (ms)
+export interface CredTotp { name: string; code: string | null; period: number; expires: number }
+export interface CredTotpFeed { now: number; items: CredTotp[] }
 // hanya dikirim setelah password halaman Cred benar (tombol Tampilkan)
 export interface CredReveal { name: string; fields: (CredField & { value: string })[] }
 // setup OAuth2 Google di halaman Cred: sudah ada berkas client, sudah login, dan akun yang terhubung (tanpa nilai rahasia apa pun)

@@ -4,7 +4,7 @@ import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredSettings from './CredSettings'
 import { DEFAULT_TYPE, PRESETS, TOTP_TYPE, TYPES, typeOf, setCreds, setRevealed, useCreds, varName } from './creds'
-import { TotpCard } from './TotpCode'
+import { TotpCard, useTotpFeed } from './TotpCode'
 import { I, copyText, setUI, useUI } from './ui'
 
 // Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
@@ -42,11 +42,11 @@ export default function CredView() {
   )
 }
 
-// kode TOTP berjalan untuk grup jenis TOTP; seed hanya ada di browser setelah Tampilkan
+// kode TOTP berjalan untuk grup jenis TOTP: selalu terlihat, tanpa Tampilkan (kodenya dihitung server, seed tidak dikirim)
 function TotpCodeBox({ group }: { group: string }) {
   const c = useClient()
-  const { revealed } = useCreds(c)
-  return <TotpCard seed={revealed ? revealed[group]?.SEED ?? '' : undefined} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} />
+  useTotpFeed(c, [group])
+  return <TotpCard name={group} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} />
 }
 
 // tombol Tampilkan: minta password halaman Cred (membuatnya kalau belum ada), lalu membuka nilai semua grup

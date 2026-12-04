@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG_DIR } from './config.ts'
-import type { CredGroup, CredReveal } from '../../shared/protocol.ts'
+import type { CredGroup, CredReveal, CredTotpFeed } from '../../shared/protocol.ts'
+import { parseSeed, totpAt, windowEnd } from './totp.ts'
 
 // Kredensial untuk agen AI (halaman Cred): disimpan di Bima, tidak pernah masuk percakapan. Agen hanya tahu NAMA variabel
 // (ODOO_URL, ODOO_PASSWORD, ...); nilainya baru disuntikkan saat perintah dijalankan lewat `itsvibes cred run`, dan keluaran perintah
@@ -134,6 +135,19 @@ export function saveCred(name: string, fields: { key: string; value?: string }[]
   writeMeta(meta)
   changed?.()
   return listCreds()
+}
+
+// kode TOTP berjalan untuk semua grup jenis TOTP yang punya SEED. Tanpa password halaman: yang keluar hanya kode 6 digit yang berlaku
+// sekitar 30 detik, seed-nya tetap di server. Seed yang tidak valid dikirim sebagai code null supaya UI bisa menandainya
+export function totpFeed(now = Date.now()): CredTotpFeed {
+  const meta = readMeta()
+  const items: CredTotpFeed['items'] = []
+  for (const [name, f] of Object.entries(read()).sort(([a], [b]) => a.localeCompare(b))) {
+    if (meta[name]?.type !== TOTP_TYPE || !f.SEED) continue
+    const p = parseSeed(f.SEED)
+    items.push(p ? { name, code: totpAt(p, now), period: p.period, expires: windowEnd(p, now) } : { name, code: null, period: 30, expires: 0 })
+  }
+  return { now, items }
 }
 
 // untuk migrasi koneksi Google lama (dulu grup kredensial biasa): ambil satu grup sekaligus menghapusnya

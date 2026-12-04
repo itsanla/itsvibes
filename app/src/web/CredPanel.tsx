@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { DEFAULT_TYPE, TOTP_TYPE, TYPES, typeOf, useCreds } from './creds'
-import { TotpInline } from './TotpCode'
+import { TotpInline, useTotpFeed } from './TotpCode'
 import { I, copyText } from './ui'
 
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
@@ -14,8 +14,10 @@ const rank = (t: string) => (t === DEFAULT_TYPE ? 1e3 : TYPES.includes(t) ? TYPE
 
 export default function CredPanel() {
   const c = useClient()
-  const { list, err, missing, revealed } = useCreds(c)
+  const { list, err, missing } = useCreds(c)
   const onCred = usePathname() === '/cred'
+  const totpNames = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE && g.fields.some(f => f.key === 'SEED')).map(g => g.name)
+  useTotpFeed(c, totpNames)
   const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string }>()
   const [open, setOpen] = useState<Set<string>>(() => new Set()) // folder terbuka; bawaan semua tertutup
   if (missing) {
@@ -85,7 +87,7 @@ export default function CredPanel() {
             {!isOpen(t) || !byType.get(t)?.length ? null : byType.get(t)?.map(g => row(g.name, onCred && params.g === g.name, () => router.push(`/cred?g=${encodeURIComponent(g.name)}`), (
               <>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={15} /></span>
-                <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span>{t === TOTP_TYPE && revealed && g.fields.some(f => f.key === 'SEED') ? <TotpInline seed={revealed[g.name]?.SEED} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} /> : <span className="iv-short-path">{g.fields.length} variabel</span>}</span>
+                <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span>{t === TOTP_TYPE && totpNames.includes(g.name) ? <TotpInline name={g.name} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} /> : <span className="iv-short-path">{g.fields.length} variabel</span>}</span>
               </>
             ), 26))}
           </div>

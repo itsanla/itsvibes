@@ -4,7 +4,7 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredSync, DriveFolder, GoogleStatus, TreeListing, TreeSearch } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, TreeListing, TreeSearch } from '../../../shared/protocol'
 
 // Satu koneksi WebSocket ke itsvibes-server untuk seluruh aplikasi. Layar membaca state lewat useClient().
 
@@ -348,6 +348,10 @@ class Client {
   // halaman Cred: daftar grup dan variabelnya; nilai hanya dikirim saat disimpan, tidak pernah dibaca balik
   creds() {
     return this.api<CredGroup[]>('/api/creds')
+  }
+  // kode TOTP berjalan untuk grup berjenis TOTP (dihitung di server; seed tidak ikut)
+  credTotp() {
+    return this.api<CredTotpFeed>('/api/cred-totp')
   }
   saveCred(name: string, fields: { key: string; value?: string }[], type?: string) {
     return this.api<CredGroup[]>(`/api/creds/${encodeURIComponent(name)}`, 'PUT', { fields, type })
