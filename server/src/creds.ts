@@ -408,7 +408,7 @@ export function setLock(password: string): { set: boolean } {
 let fails = 0
 let blockedUntil = 0
 
-export function revealCreds(password: string): CredReveal[] {
+function checkPassword(password: string) {
   const lock = readLock()
   if (!lock) throw new CredError('Password halaman Cred belum dibuat', 409)
   if (Date.now() < blockedUntil) throw new CredError('Terlalu banyak salah. Coba lagi satu menit lagi', 429)
@@ -420,6 +420,35 @@ export function revealCreds(password: string): CredReveal[] {
     throw new CredError('Password salah', 403)
   }
   fails = 0
+}
+
+// hapus banyak grup sekaligus (juga untuk hapus folder): wajib password halaman, satu cadangan sehingga `itsvibes cred undo` memulihkan semuanya
+export function deleteGroups(names: string[], password: string): CredGroup[] {
+  checkPassword(password)
+  return mutate(`delete ${names.join(',')}`, all => {
+    for (const n of names) need(all, n)
+    for (const n of names) delete all[n]
+  })
+}
+
+// aksi massal dari sidebar: pindah jenis (tanpa password, hanya label) dan hapus (dengan password)
+export function credBulkApi(method: string, action: string, input: Record<string, unknown>): [number, unknown] {
+  try {
+    if (method !== 'POST') return [405, { error: 'Gunakan POST' }]
+    const groups = [...new Set(Array.isArray(input.groups) ? input.groups.filter((g): g is string => typeof g === 'string') : [])]
+    if (!groups.length) throw new CredError('Pilih minimal satu grup')
+    if (groups.length > 500) throw new CredError('Terlalu banyak grup sekaligus')
+    if (action === 'move') return [200, setCredType(groups, typeof input.type === 'string' ? input.type : '')]
+    if (action === 'delete') return [200, deleteGroups(groups, typeof input.password === 'string' ? input.password : '')]
+    return [404, { error: 'Aksi tidak dikenal' }]
+  } catch (e) {
+    if (e instanceof CredError) return [e.status, { error: e.message }]
+    throw e
+  }
+}
+
+export function revealCreds(password: string): CredReveal[] {
+  checkPassword(password)
   return Object.entries(read())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, f]) => ({ name, fields: Object.entries(f).map(([key, value]) => ({ key, variable: varName(name, key), value })) }))

@@ -492,6 +492,14 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-cred-reveal-form { flex-direction: column; gap: 8px; padding: 12px; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); }
 .iv-cred-use { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .iv-cred-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.iv-cred-check { width: 15px; height: 15px; flex: none; border: 1.5px solid var(--faint); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: transparent; opacity: 0; transition: opacity .12s; }
+.iv-tree-row:hover .iv-cred-check, .iv-tree.picking .iv-cred-check { opacity: 1; } .iv-cred-check.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; opacity: 1; }
+.iv-tree-row.sel { background: var(--hover); } .iv-tree-row.dragging { opacity: .4; }
+.iv-cred-folder { border-radius: 8px; } .iv-cred-folder.drop { background: #d977571f; outline: 1.5px dashed var(--accent); outline-offset: -2px; }
+.iv-cred-folder-del { flex: none; width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); opacity: 0; } .iv-cred-folder-del:hover { color: var(--err); background: var(--hover); }
+.iv-tree-row:hover .iv-cred-folder-del { opacity: 1; }
+.iv-cred-bulk { display: flex; align-items: center; gap: 6px; margin: 0 8px 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 12px; color: var(--dim); } .iv-cred-bulk span { flex: 1; min-width: 0; }
+.iv-cred-ghost { position: fixed; top: -100px; left: -100px; padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #1a1a1a; font: 700 13px sans-serif; }
 .iv-totp-inline { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; } .iv-totp-inline small { font-weight: 500; color: var(--faint); font-size: 10.5px; } .iv-totp-inline.low { color: var(--err); }
 .iv-totp-card { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); max-width: 760px; margin: 0 auto 4px; box-sizing: border-box; }
 .iv-totp-code { font-family: var(--mono); font-size: 32px; font-weight: 800; letter-spacing: 2px; color: var(--accent); font-variant-numeric: tabular-nums; } .iv-totp-code.low { color: var(--err); }

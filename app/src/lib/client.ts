@@ -349,6 +349,13 @@ class Client {
   creds() {
     return this.api<CredGroup[]>('/api/creds')
   }
+  // sidebar Cred: pindah banyak grup ke jenis lain (tanpa password) dan hapus banyak grup/folder (dengan password halaman)
+  moveCreds(groups: string[], type: string) {
+    return this.api<CredGroup[]>('/api/cred-bulk/move', 'POST', { groups, type })
+  }
+  deleteCreds(groups: string[], password: string) {
+    return this.api<CredGroup[]>('/api/cred-bulk/delete', 'POST', { groups, password })
+  }
   // kode TOTP berjalan untuk grup berjenis TOTP (dihitung di server; seed tidak ikut)
   credTotp() {
     return this.api<CredTotpFeed>('/api/cred-totp')
