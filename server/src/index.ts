@@ -16,7 +16,7 @@ import { Hub } from './runner.ts'
 import { OFFICE, officePdf } from './preview.ts'
 import { foldersApi } from './folders.ts'
 import { lastApi } from './last.ts'
-import { credLockApi, credsApi } from './creds.ts'
+import { CRED_FILE, META_FILE, credLockApi, credsApi } from './creds.ts'
 import { CALLBACK_PATH, googleApi, googleCallback } from './googleoauth.ts'
 import { credSyncApi, startCredSync } from './credsync.ts'
 import { projectsApi } from './projects.ts'
@@ -718,6 +718,17 @@ server.listen(PORT, HOST, () => {
   startKeepalive()
   startXaiKeepalive()
   startCredSync()
+  // kredensial diubah proses lain (agen lewat `itsvibes cred ...`): beri tahu semua tab Cred supaya daftarnya langsung berubah
+  let credPing: ReturnType<typeof setTimeout> | null = null
+  for (const f of [CRED_FILE, META_FILE]) {
+    fs.watchFile(f, { interval: 1000 }, (cur, prev) => {
+      if (cur.mtimeMs === prev.mtimeMs || credPing) return
+      credPing = setTimeout(() => {
+        credPing = null
+        for (const c of conns) if (c.role === 'app') sendTo(c, { t: 'creds' })
+      }, 300)
+    }).unref()
+  }
   startGrokProxy()
   // Chromium dinyalakan sejak awal supaya Playwright MCP milik sesi Claude langsung menemukan port CDP-nya
   if (BROWSER_ENABLED && browser.available) void browser.start()

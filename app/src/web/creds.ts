@@ -27,6 +27,16 @@ export function loadCreds(c: typeof client) {
   })
 }
 
+// bentuk daftar (grup, jenis, kunci): nilai terbuka hanya valid selama bentuk ini sama
+const shape = (l: CredGroup[] | null) => JSON.stringify((l ?? []).map(g => [g.name, g.type, g.fields.map(f => f.key)]))
+
+function refreshCreds(c: typeof client) {
+  c.creds().then(next => {
+    const changed = shape(next) !== shape(state.list)
+    set({ list: next, err: '', missing: false, ...(changed ? { revealed: null } : {}) })
+  }, () => {})
+}
+
 export function useCreds(c: typeof client): State {
   const s = useSyncExternalStore(cb => {
     listeners.add(cb)
@@ -37,6 +47,7 @@ export function useCreds(c: typeof client): State {
   useEffect(() => {
     if (c.ready && c.paired && s.list === null && !s.missing) loadCreds(c)
   }, [c, c.ready, c.paired, s.list, s.missing])
+  useEffect(() => c.onCredsChanged(() => refreshCreds(c)), [c])
   return s
 }
 
@@ -45,6 +56,8 @@ export const varName = (group: string, key: string) => `${group}_${key}`.toUpper
 
 // jenis bawaan (folder di sidebar, sheet di spreadsheet); jenis lain boleh diketik sendiri
 export const DEFAULT_TYPE = 'JAVAN'
+// server lama (sebelum restart) masih mengirim nama bawaan lama
+export const typeOf = (t?: string) => (!t || t === 'Lainnya' ? DEFAULT_TYPE : t)
 // jenis umum: selalu tampil sebagai folder di sidebar walau masih kosong (JAVAN hanya bila ada isinya)
 export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', 'Database', 'Email', DEFAULT_TYPE]
 

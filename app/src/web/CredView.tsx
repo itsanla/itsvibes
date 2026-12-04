@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredSettings from './CredSettings'
-import { DEFAULT_TYPE, PRESETS, TYPES, setCreds, setRevealed, useCreds, varName } from './creds'
+import { DEFAULT_TYPE, PRESETS, TYPES, typeOf, setCreds, setRevealed, useCreds, varName } from './creds'
 import { I, copyText, setUI, useUI } from './ui'
 
 // Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
@@ -115,7 +115,7 @@ function CredForm({ group }: { group?: CredGroup }) {
   const { revealed, list } = useCreds(c)
   // tanpa Tampilkan, nilai tersimpan tidak sampai ke sini: baris lama hanya penanda "sudah terisi"
   const [name, setName] = useState(group?.name ?? '')
-  const [type, setType] = useState(group?.type ?? DEFAULT_TYPE)
+  const [type, setType] = useState(typeOf(group?.type))
   const [rows, setRows] = useState<Row[]>(() => (group ? group.fields.map(f => ({ key: f.key, value: '', had: true, empty: f.empty })) : [{ key: '', value: '', had: false }]))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -180,7 +180,7 @@ function CredForm({ group }: { group?: CredGroup }) {
           <input className="iv-field" value={name} readOnly={!!g} maxLength={32} placeholder="odoo" spellCheck={false} onChange={e => setName(e.target.value)} />
           <label className="iv-cred-label">Jenis</label>
           <input className="iv-field" list="iv-cred-types" value={type} maxLength={24} placeholder={DEFAULT_TYPE} spellCheck={false} onChange={e => setType(e.target.value)} />
-          <datalist id="iv-cred-types">{[...new Set([...TYPES, ...(list ?? []).map(x => x.type)])].map(t => <option key={t} value={t} />)}</datalist>
+          <datalist id="iv-cred-types">{[...new Set([...TYPES, ...(list ?? []).map(x => typeOf(x.type))])].map(t => <option key={t} value={t} />)}</datalist>
           <p className="iv-cred-hint">Jadi folder di sidebar dan sheet di spreadsheet. Pilih dari daftar atau ketik jenis baru.</p>
           <label className="iv-cred-label">Isi</label>
           {rows.map((r, i) => {

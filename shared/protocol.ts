@@ -182,6 +182,7 @@ export type ServerMessage =
   | { t: 'delta'; sessionId: string; seq: number; text: string }
   | { t: 'resync'; sessionId: string } // event terlewat terlalu banyak: ambil ulang riwayat
   | { t: 'started'; ref: string; sessionId: string }
+  | { t: 'creds' } // daftar kredensial berubah (mis. lewat `itsvibes cred ...` dari agen): ambil ulang
   | { t: 'notify'; id: string; sessionId: string; title: string; body: string; kind: 'done' | 'request' | 'error' }
   | { t: 'error'; ref?: string; sessionId?: string; message: string }
   | { t: 'pong' }

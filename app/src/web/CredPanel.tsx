@@ -2,7 +2,7 @@ import { router, useGlobalSearchParams, usePathname } from 'expo-router'
 import { useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import { DEFAULT_TYPE, TYPES, useCreds } from './creds'
+import { DEFAULT_TYPE, TYPES, typeOf, useCreds } from './creds'
 import { I } from './ui'
 
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
@@ -27,7 +27,7 @@ export default function CredPanel() {
     )
   }
   const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== DEFAULT_TYPE).map(t => [t, []]))
-  for (const g of list ?? []) byType.set(g.type || DEFAULT_TYPE, [...(byType.get(g.type || DEFAULT_TYPE) ?? []), g])
+  for (const g of list ?? []) byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
   const types = [...byType.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const toggle = (t: string) => setClosed(s => {
     const n = new Set(s)

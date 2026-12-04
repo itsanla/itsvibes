@@ -252,7 +252,7 @@ export function startCredSync() {
   onGoogleConnected(schedule)
   // kredensial, jenis, dan tata letak juga diubah lewat `itsvibes cred ...` (proses lain, mis. agen): pantau berkasnya
   for (const f of [CRED_FILE, LAYOUT_FILE, META_FILE]) {
-    fs.watchFile(f, { interval: 2000 }, (cur, prev) => {
+    fs.watchFile(f, { interval: 1000 }, (cur, prev) => {
       if (cur.mtimeMs !== prev.mtimeMs) schedule()
     }).unref()
   }

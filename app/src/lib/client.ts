@@ -57,6 +57,7 @@ class Client {
   private timer: ReturnType<typeof setTimeout> | null = null
   private version = 0
   private listeners = new Set<() => void>()
+  private credListeners = new Set<() => void>()
   private waiters = new Map<string, { resolve: (id: string) => void; reject: (e: Error) => void }>()
   private open = new Set<string>()
   private agentChats = new Map<string, ChatItem[]>() // isi percakapan sub-agent, kunci sessionId/agentId
@@ -64,6 +65,13 @@ class Client {
   private focusId: string | null = null
   private toastTimer: ReturnType<typeof setTimeout> | null = null
 
+  // server memberi tahu daftar kredensial berubah (diubah agen lewat CLI)
+  onCredsChanged = (fn: () => void) => {
+    this.credListeners.add(fn)
+    return () => {
+      this.credListeners.delete(fn)
+    }
+  }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
     return () => {
@@ -598,6 +606,9 @@ class Client {
       }
       case 'resync':
         void this.loadHistory(m.sessionId)
+        break
+      case 'creds':
+        for (const l of this.credListeners) l()
         break
       case 'started': {
         const w = this.waiters.get(m.ref)
