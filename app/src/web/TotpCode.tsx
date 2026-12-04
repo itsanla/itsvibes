@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { CredTotp } from '../../../shared/protocol'
 import type { client } from '../lib/client'
+import { I } from './ui'
 
 // Kode TOTP berjalan untuk grup berjenis TOTP. Kodenya dihitung server (GET /api/cred-totp, seed tidak ikut) dan selalu terlihat,
 // tanpa Tampilkan. Browser hanya mengambil ulang saat sebuah kode habis masa berlakunya, dan menghitung mundur dari jam server.
@@ -74,24 +75,35 @@ function useTotp(name: string): Totp {
   return left > 0 ? { code: it.code, left: Math.min(left, it.period), period: it.period, bad: false } : { code: null, left: 0, period: it.period, bad: false }
 }
 
-const group = (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : `${code.slice(0, 4)} ${code.slice(4)}`)
+export const groupCode = (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : `${code.slice(0, 4)} ${code.slice(4)}`)
 
-// satu baris ringkas (sidebar): klik menyalin kodenya
-export function TotpInline({ name, onCopy }: { name: string; onCopy: (code: string) => void }) {
+// satu baris di daftar kode: ikon salin menyalin kodenya, area lain membuka detail grup
+export function TotpRow({ name, onCopy, onOpen }: { name: string; onCopy: (code: string) => void; onOpen: () => void }) {
   const t = useTotp(name)
-  if (t.bad) return <span className="iv-short-path">seed tidak valid</span>
-  if (!t.code) return <span className="iv-short-path">…</span>
+  const low = t.left <= 5
   return (
-    <span
+    <div
       role="button"
       tabIndex={0}
-      className={`iv-totp-inline${t.left <= 5 ? ' low' : ''}`}
-      title="Klik untuk menyalin"
-      onClick={e => { e.stopPropagation(); onCopy(t.code ?? '') }}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); onCopy(t.code ?? '') } }}
+      className="iv-totp-row"
+      onClick={onOpen}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}
     >
-      {group(t.code)} <small>{t.left}s</small>
-    </span>
+      <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={16} /></span>
+      <span className="iv-totp-row-name">{name}</span>
+      {t.bad ? <span className="iv-totp-row-code bad">seed tidak valid</span> : (
+        <span className={`iv-totp-row-code${low ? ' low' : ''}`}>{t.code ? groupCode(t.code) : '··· ···'}</span>
+      )}
+      <span className={`iv-totp-row-left${low ? ' low' : ''}`}>{t.bad ? '' : `${t.left}s`}</span>
+      <button
+        className="iv-icon-btn"
+        title="Salin kode"
+        disabled={!t.code}
+        onClick={e => { e.stopPropagation(); if (t.code) onCopy(t.code) }}
+      >
+        <I n="copy" s={15} />
+      </button>
+    </div>
   )
 }
 
@@ -102,7 +114,7 @@ export function TotpCard({ name, onCopy }: { name: string; onCopy: (code: string
   return (
     <div className="iv-totp-card">
       <button className={`iv-totp-code${t.left <= 5 ? ' low' : ''}`} disabled={!t.code} onClick={() => t.code && onCopy(t.code)} title="Klik untuk menyalin">
-        {t.code ? group(t.code) : '······'}
+        {t.code ? groupCode(t.code) : '······'}
       </button>
       <div className="iv-totp-meta">
         <div className="iv-totp-bar"><span className={t.left <= 5 ? 'low' : ''} style={{ width: `${(t.left / t.period) * 100}%` }} /></div>

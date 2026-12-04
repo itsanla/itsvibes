@@ -4,7 +4,7 @@ import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredSettings from './CredSettings'
 import { DEFAULT_TYPE, PRESETS, TOTP_TYPE, TYPES, typeOf, setCreds, setRevealed, useCreds, varName } from './creds'
-import { TotpCard, useTotpFeed } from './TotpCode'
+import { TotpCard, TotpRow, useTotpFeed } from './TotpCode'
 import { I, copyText, setUI, useUI } from './ui'
 
 // Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
@@ -18,12 +18,13 @@ export default function CredView() {
   const c = useClient()
   const ui = useUI()
   const { list } = useCreds(c)
-  const { g, settings } = useLocalSearchParams<{ g?: string; new?: string; settings?: string }>()
+  const { g, settings, totp } = useLocalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string }>()
   const group = g ? list?.find(x => x.name === g) : undefined
   // nilai yang dibuka ditutup lagi begitu halaman Cred ditinggalkan
   useEffect(() => () => setRevealed(null), [])
   // menu Settings (koneksi Google + spreadsheet); ?g=google = alamat lama halaman koneksi Google
   if (settings || g === 'google') return <CredSettings />
+  if (totp) return <TotpList />
   return (
     <div className="iv-col">
       <div className="iv-head">
@@ -37,6 +38,34 @@ export default function CredView() {
         {group ? <RevealBar /> : null}
         {group && typeOf(group.type) === TOTP_TYPE && group.fields.some(f => f.key === 'SEED') ? <TotpCodeBox group={group.name} /> : null}
         {!g || group ? <CredForm key={g ?? 'baru'} group={group} /> : null}
+      </div>
+    </div>
+  )
+}
+
+// daftar semua kode TOTP, dibuka dari menu TOTP di sidebar: ikon salin menyalin kode, klik area lain membuka detail grup
+function TotpList() {
+  const c = useClient()
+  const ui = useUI()
+  const { list } = useCreds(c)
+  const groups = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).sort((a, b) => a.name.localeCompare(b.name))
+  useTotpFeed(c, groups.filter(g => g.fields.some(f => f.key === 'SEED')).map(g => g.name))
+  return (
+    <div className="iv-col">
+      <div className="iv-head">
+        {!ui.sidebarOpen ? <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: true })} title="Tampilkan sidebar (Ctrl+B)"><I n="sidebar" /></button> : null}
+        <span className="iv-head-title">TOTP</span>
+        <span className="iv-pill ok"><I n="shield" s={13} /> {groups.length} akun</span>
+      </div>
+      <div className="iv-fv-body">
+        <div className="iv-totp-list">
+          <p className="iv-cred-hint">Kode dihitung di server dan selalu terlihat, tanpa password. Ikon salin menyalin kode; klik nama akun untuk melihat detailnya. Seed tetap tersembunyi sampai Tampilkan.</p>
+          {!list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
+          {list && !groups.length ? <div className="iv-fv-note">Belum ada akun TOTP. Tambahkan lewat Cred baru, pilih isi cepat TOTP.</div> : null}
+          {groups.map(g => (
+            <TotpRow key={g.name} name={g.name} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} onOpen={() => router.push(`/cred?g=${encodeURIComponent(g.name)}`)} />
+          ))}
+        </div>
       </div>
     </div>
   )

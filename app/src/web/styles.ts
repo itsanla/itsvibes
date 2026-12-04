@@ -500,7 +500,12 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-tree-row:hover .iv-cred-folder-del { opacity: 1; }
 .iv-cred-bulk { display: flex; align-items: center; gap: 6px; margin: 0 8px 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 12px; color: var(--dim); } .iv-cred-bulk span { flex: 1; min-width: 0; }
 .iv-cred-ghost { position: fixed; top: -100px; left: -100px; padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #1a1a1a; font: 700 13px sans-serif; }
-.iv-totp-inline { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; } .iv-totp-inline small { font-weight: 500; color: var(--faint); font-size: 10.5px; } .iv-totp-inline.low { color: var(--err); }
+.iv-totp-list { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 2px; }
+.iv-totp-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); cursor: pointer; }
+.iv-totp-row:hover { background: var(--hover); }
+.iv-totp-row-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iv-totp-row-code { flex: none; font-family: var(--mono); font-size: 18px; font-weight: 800; letter-spacing: 1px; color: var(--accent); font-variant-numeric: tabular-nums; } .iv-totp-row-code.low { color: var(--err); } .iv-totp-row-code.bad { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--err); }
+.iv-totp-row-left { flex: none; width: 34px; text-align: right; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; } .iv-totp-row-left.low { color: var(--err); }
 .iv-totp-card { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); max-width: 760px; margin: 0 auto 4px; box-sizing: border-box; }
 .iv-totp-code { font-family: var(--mono); font-size: 32px; font-weight: 800; letter-spacing: 2px; color: var(--accent); font-variant-numeric: tabular-nums; } .iv-totp-code.low { color: var(--err); }
 .iv-totp-meta { flex: 1; min-width: 80px; display: flex; flex-direction: column; gap: 6px; color: var(--dim); font-size: 12px; }

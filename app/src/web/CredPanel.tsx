@@ -4,8 +4,7 @@ import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredConfirm from './CredConfirm'
 import { DEFAULT_TYPE, TOTP_TYPE, TYPES, setCreds, setRevealed, typeOf, useCreds } from './creds'
-import { TotpInline, useTotpFeed } from './TotpCode'
-import { I, copyText } from './ui'
+import { I } from './ui'
 
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
 // SSH, TOTP, ...) sebagai folder yang bisa dilipat. Isinya diedit di area utama (CredView).
@@ -23,9 +22,8 @@ export default function CredPanel() {
   const c = useClient()
   const { list, err, missing } = useCreds(c)
   const onCred = usePathname() === '/cred'
-  const totpNames = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE && g.fields.some(f => f.key === 'SEED')).map(g => g.name)
-  useTotpFeed(c, totpNames)
-  const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string }>()
+  const totpCount = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).length
+  const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string }>()
   const [open, setOpen] = useState<Set<string>>(() => new Set()) // folder terbuka; bawaan semua tertutup
   const [sel, setSel] = useState<Set<string>>(() => new Set())
   const [anchor, setAnchor] = useState<string | null>(null)
@@ -41,8 +39,12 @@ export default function CredPanel() {
       </div>
     )
   }
-  const byType = new Map<string, CredGroup[]>((list ? TYPES : []).map(t => [t, []]))
-  for (const g of list ?? []) byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
+  // TOTP tidak jadi folder: kodenya tampil di satu menu tersendiri, seperti Settings
+  const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== TOTP_TYPE).map(t => [t, []]))
+  for (const g of list ?? []) {
+    if (typeOf(g.type) === TOTP_TYPE) continue
+    byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
+  }
   const types = [...byType.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const toggle = (t: string) => setOpen(s => {
     const n = new Set(s)
@@ -165,6 +167,13 @@ export default function CredPanel() {
             <span className="iv-tree-name"><span className="iv-short-label">Settings</span><span className="iv-short-path">Google dan spreadsheet</span></span>
           </>
         ))}
+        {row('totp', onCred && !!params.totp, () => router.push('/cred?totp=1'), (
+          <>
+            <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={16} /></span>
+            <span className="iv-tree-name"><span className="iv-short-label">TOTP</span><span className="iv-short-path">Kode sekali pakai</span></span>
+            <span className="iv-tree-count">{totpCount}</span>
+          </>
+        ))}
         {err ? <div className="iv-tree-note err">{err}</div> : null}
         {!list && !err ? <div className="iv-tree-note"><span className="iv-spin" /> Memuat…</div> : null}
         {list && !list.length ? <div className="iv-tree-note" style={{ padding: '12px 10px', lineHeight: 1.5 }}>Belum ada kredensial. Tambahkan Odoo, email, atau token API supaya agen bisa memakainya tanpa pernah membaca isinya.</div> : null}
@@ -243,7 +252,7 @@ export default function CredPanel() {
                   <I n="check" s={11} w={3} />
                 </span>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={15} /></span>
-                <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span>{t === TOTP_TYPE && totpNames.includes(g.name) ? <TotpInline name={g.name} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} /> : <span className="iv-short-path">{g.fields.length} variabel</span>}</span>
+                <span className="iv-tree-name"><span className="iv-short-label">{g.name}</span><span className="iv-short-path">{g.fields.length} variabel</span></span>
               </div>
             ))}
           </div>
