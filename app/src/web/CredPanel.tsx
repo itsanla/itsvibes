@@ -8,7 +8,7 @@ import { I } from './ui'
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
 // SSH, TOTP, ...) sebagai folder yang bisa dilipat. Isinya diedit di area utama (CredView).
 
-// urutan folder: jenis bawaan sesuai daftar, jenis buatan sendiri menyusul urut abjad, Lainnya paling bawah
+// urutan folder: jenis bawaan sesuai daftar, jenis buatan sendiri menyusul urut abjad, JAVAN paling bawah
 const rank = (t: string) => (t === DEFAULT_TYPE ? 1e3 : TYPES.includes(t) ? TYPES.indexOf(t) : 100)
 
 export default function CredPanel() {

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG_DIR } from './config.ts'
 import { GROUP_FIELDS, LAYOUT_FILE, loadLayout, type Field, type Layout } from './credlayout.ts'
-import { CRED_FILE, CredError, META_FILE, credsForSync, onCredChange } from './creds.ts'
+import { CRED_FILE, CredError, DEFAULT_TYPE, META_FILE, credsForSync, onCredChange } from './creds.ts'
 import { googleAccessToken, onGoogleConnected } from './googleoauth.ts'
 import type { CredSync, DriveFolder } from '../../shared/protocol.ts'
 
@@ -167,7 +167,7 @@ async function writeAll(id: string) {
     }
     sheets.set(g.type, sh)
   }
-  if (!sheets.size) sheets.set('Lainnya', { rows: [], spans: [] })
+  if (!sheets.size) sheets.set(DEFAULT_TYPE, { rows: [], spans: [] })
   const titles = [...sheets.keys()].sort((a, b) => a.localeCompare(b))
   type Props = { sheetId: number; title: string }
   const props = async () =>

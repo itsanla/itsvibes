@@ -44,8 +44,8 @@ export function useCreds(c: typeof client): State {
 export const varName = (group: string, key: string) => `${group}_${key}`.toUpperCase().replace(/-/g, '_')
 
 // jenis bawaan (folder di sidebar, sheet di spreadsheet); jenis lain boleh diketik sendiri
-export const DEFAULT_TYPE = 'Lainnya'
-// jenis umum: selalu tampil sebagai folder di sidebar walau masih kosong (Lainnya hanya bila ada isinya)
+export const DEFAULT_TYPE = 'JAVAN'
+// jenis umum: selalu tampil sebagai folder di sidebar walau masih kosong (JAVAN hanya bila ada isinya)
 export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', 'Database', 'Email', DEFAULT_TYPE]
 
 // isian awal untuk grup baru

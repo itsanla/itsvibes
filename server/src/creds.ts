@@ -19,7 +19,7 @@ export const META_FILE = path.join(CONFIG_DIR, 'cred-meta.json')
 // cadangan sebelum tiap perubahan struktur lewat CLI (ganti nama, pindah, hapus) untuk `itsvibes cred undo`; berisi nilai, jadi dijaga hook
 export const HISTORY_DIR = path.join(CONFIG_DIR, 'cred-history')
 const HISTORY_KEEP = 30
-export const DEFAULT_TYPE = 'Lainnya'
+export const DEFAULT_TYPE = 'JAVAN'
 
 export class CredError extends Error {
   status: number
@@ -65,7 +65,9 @@ type Meta = Record<string, { type: string; updated: string }>
 function readMeta(): Meta {
   try {
     const d = JSON.parse(fs.readFileSync(META_FILE, 'utf8')) as Meta
-    return d && typeof d === 'object' ? d : {}
+    if (!d || typeof d !== 'object') return {}
+    for (const m of Object.values(d)) if (m?.type === 'Lainnya') m.type = DEFAULT_TYPE // nama bawaan lama, diganti 4 Des
+    return d
   } catch {
     return {}
   }
