@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredConfirm from './CredConfirm'
-import { DEFAULT_TYPE, TOTP_TYPE, TYPES, setCreds, setRevealed, typeOf, useCreds } from './creds'
+import { DEFAULT_TYPE, TOTP_TYPE, TYPES, addExtraType, extraTypes, removeExtraType, setCreds, setRevealed, typeOf, useCreds } from './creds'
 import { I } from './ui'
 
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
@@ -25,6 +25,11 @@ export default function CredPanel() {
   const totpCount = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).length
   const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string }>()
   const [open, setOpen] = useState<Set<string>>(() => new Set()) // folder terbuka; bawaan semua tertutup
+  const [closed, setClosed] = useState<Set<string>>(() => new Set()) // folder yang sengaja ditutup, walau grupnya sedang dibuka
+  const [extra, setExtra] = useState<string[]>(() => extraTypes())
+  const [adding, setAdding] = useState(false)
+  const [addName, setAddName] = useState('')
+  const [addErr, setAddErr] = useState('')
   const [sel, setSel] = useState<Set<string>>(() => new Set())
   const [anchor, setAnchor] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -40,20 +45,23 @@ export default function CredPanel() {
     )
   }
   // TOTP tidak jadi folder: kodenya tampil di satu menu tersendiri, seperti Settings
-  const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== TOTP_TYPE).map(t => [t, []]))
+  const byType = new Map<string, CredGroup[]>((list ? [...TYPES, ...extra] : []).filter(t => t !== TOTP_TYPE).map(t => [t, []]))
   for (const g of list ?? []) {
     if (typeOf(g.type) === TOTP_TYPE) continue
     byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
   }
   const types = [...byType.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  const toggle = (t: string) => setOpen(s => {
-    const n = new Set(s)
-    if (n.has(t)) n.delete(t)
-    else n.add(t)
-    return n
-  })
-  // folder yang berisi grup yang sedang dibuka ikut terbuka, supaya tidak hilang dari pandangan setelah muat ulang
-  const isOpen = (t: string) => open.has(t) || (onCred && !!params.g && !!byType.get(t)?.some(g => g.name === params.g))
+  const toggle = (t: string) => {
+    if (isOpen(t)) {
+      setOpen(s => { const n = new Set(s); n.delete(t); return n })
+      setClosed(s => new Set(s).add(t))
+    } else {
+      setClosed(s => { const n = new Set(s); n.delete(t); return n })
+      setOpen(s => new Set(s).add(t))
+    }
+  }
+  // folder yang berisi grup yang sedang dibuka ikut terbuka, kecuali pengguna baru saja menutupnya
+  const isOpen = (t: string) => !closed.has(t) && (open.has(t) || (onCred && !!params.g && !!byType.get(t)?.some(g => g.name === params.g)))
   const order = types.flatMap(t => (isOpen(t) ? (byType.get(t) ?? []).map(g => g.name) : []))
 
   const pick = (name: string) => {
@@ -81,6 +89,7 @@ export default function CredPanel() {
       l => {
         setCreds(l)
         setSel(new Set())
+        setClosed(s => { const n = new Set(s); n.delete(type); return n })
         setOpen(s => new Set(s).add(type))
         c.showToast(`${todo.length} grup dipindah ke ${type}`)
       },
@@ -147,12 +156,39 @@ export default function CredPanel() {
 
   const folderGroups = (t: string) => byType.get(t) ?? []
   const names = (gs: string[]) => (gs.length > 8 ? `${gs.slice(0, 8).join(', ')} dan ${gs.length - 8} lainnya` : gs.join(', '))
+  const cleanType = (s: string) => s.replace(/[[\]*?:/\\']/g, '').trim().slice(0, 24)
+  const addFolder = () => {
+    const name = cleanType(addName)
+    if (!name) return setAddErr('Nama folder kosong')
+    if ([...byType.keys()].some(t => t.toLowerCase() === name.toLowerCase())) return setAddErr(`Folder ${name} sudah ada`)
+    addExtraType(name)
+    setExtra(extraTypes())
+    setClosed(s => { const n = new Set(s); n.delete(name); return n })
+    setOpen(s => new Set(s).add(name))
+    setAdding(false)
+    setAddName('')
+    setAddErr('')
+    router.push(`/cred?new=1&type=${encodeURIComponent(name)}`)
+  }
 
   return (
     <>
       <button className="iv-new" onClick={() => router.push('/cred?new=1')}>
         <I n="plus" s={18} w={2.4} /> Cred baru
       </button>
+      <div className="iv-folder-bar">
+        <button className="iv-btn-mini" onClick={() => { setAdding(!adding); setAddErr('') }}><I n="plus" s={15} w={2.2} /> Folder baru</button>
+      </div>
+      {adding ? (
+        <form className="iv-folder-add" onSubmit={e => { e.preventDefault(); addFolder() }} onKeyDown={e => e.key === 'Escape' && setAdding(false)}>
+          <input autoFocus placeholder="Nama folder, misalnya Odoo" value={addName} maxLength={24} spellCheck={false} onChange={e => setAddName(e.target.value)} />
+          {addErr ? <div className="iv-folder-err">{addErr}</div> : null}
+          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+            <button type="button" className="iv-btn-mini" onClick={() => setAdding(false)}>Batal</button>
+            <button type="submit" className="iv-btn-mini primary" disabled={!cleanType(addName)}>Tambah</button>
+          </div>
+        </form>
+      ) : null}
       {sel.size ? (
         <div className="iv-cred-bulk">
           <span>{sel.size} dipilih. Seret ke folder untuk memindahkan.</span>
@@ -197,6 +233,19 @@ export default function CredPanel() {
                 <span className="iv-tree-chev"><I n={isOpen(t) ? 'chevronDown' : 'chevronRight'} s={14} /></span>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="folder" s={16} /></span>
                 <span className="iv-tree-name"><span className="iv-short-label">{t}</span></span>
+                {!folderGroups(t).length && extra.some(x => x.toLowerCase() === t.toLowerCase()) ? (
+                  <button
+                    className="iv-cred-folder-del"
+                    title={`Hapus folder kosong ${t}`}
+                    onClick={e => {
+                      e.stopPropagation()
+                      removeExtraType(t)
+                      setExtra(extraTypes())
+                    }}
+                  >
+                    <I n="trash" s={13} />
+                  </button>
+                ) : null}
                 {folderGroups(t).length ? (
                   <button
                     className="iv-cred-folder-del"

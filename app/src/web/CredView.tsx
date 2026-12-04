@@ -18,7 +18,7 @@ export default function CredView() {
   const c = useClient()
   const ui = useUI()
   const { list } = useCreds(c)
-  const { g, settings, totp } = useLocalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string }>()
+  const { g, settings, totp, type } = useLocalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string; type?: string }>()
   const group = g ? list?.find(x => x.name === g) : undefined
   // nilai yang dibuka ditutup lagi begitu halaman Cred ditinggalkan
   useEffect(() => () => setRevealed(null), [])
@@ -37,7 +37,7 @@ export default function CredView() {
         {g && list && !group ? <div className="iv-fv-note err">Grup &quot;{g}&quot; tidak ditemukan.</div> : null}
         {group ? <RevealBar /> : null}
         {group && typeOf(group.type) === TOTP_TYPE && group.fields.some(f => f.key === 'SEED') ? <TotpCodeBox group={group.name} /> : null}
-        {!g || group ? <CredForm key={g ?? 'baru'} group={group} /> : null}
+        {!g || group ? <CredForm key={g ?? `baru:${type ?? ''}`} group={group} initialType={g ? undefined : type} /> : null}
       </div>
     </div>
   )
@@ -148,12 +148,12 @@ function RevealBar() {
 }
 
 // formulir satu grup; dibuat ulang (key) tiap pindah grup supaya isian grup lain tidak terbawa
-function CredForm({ group }: { group?: CredGroup }) {
+function CredForm({ group, initialType }: { group?: CredGroup; initialType?: string }) {
   const c = useClient()
   const { revealed, list } = useCreds(c)
   // tanpa Tampilkan, nilai tersimpan tidak sampai ke sini: baris lama hanya penanda "sudah terisi"
   const [name, setName] = useState(group?.name ?? '')
-  const [type, setType] = useState(typeOf(group?.type))
+  const [type, setType] = useState(typeOf(group?.type ?? initialType))
   const [rows, setRows] = useState<Row[]>(() => (group ? group.fields.map(f => ({ key: f.key, value: '', had: true, empty: f.empty })) : [{ key: '', value: '', had: false }]))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)

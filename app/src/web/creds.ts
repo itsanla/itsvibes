@@ -63,6 +63,25 @@ export const typeOf = (t?: string) => (!t || t === 'Lainnya' ? DEFAULT_TYPE : t)
 export const TOTP_TYPE = 'TOTP'
 export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', 'Database', 'Email', DEFAULT_TYPE]
 
+// folder buatan pengguna disimpan di browser: folder baru langsung tampil sebelum ada grup di dalamnya
+const EXTRA_KEY = 'itsvibes.cred-folders'
+export function extraTypes(): string[] {
+  try {
+    const d = JSON.parse(localStorage.getItem(EXTRA_KEY) ?? '[]')
+    return Array.isArray(d) ? d.filter((t): t is string => typeof t === 'string') : []
+  } catch {
+    return []
+  }
+}
+export function addExtraType(t: string) {
+  const cur = extraTypes()
+  if (cur.some(x => x.toLowerCase() === t.toLowerCase())) return
+  localStorage.setItem(EXTRA_KEY, JSON.stringify([...cur, t]))
+}
+export function removeExtraType(t: string) {
+  localStorage.setItem(EXTRA_KEY, JSON.stringify(extraTypes().filter(x => x.toLowerCase() !== t.toLowerCase())))
+}
+
 // isian awal untuk grup baru
 export const PRESETS: { label: string; name: string; type: string; keys: string[] }[] = [
   { label: 'Odoo', name: 'odoo', type: DEFAULT_TYPE, keys: ['URL', 'DB', 'USER', 'PASSWORD'] },
