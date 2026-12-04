@@ -5,7 +5,7 @@ import { useClient } from '../lib/client'
 import CredSettings from './CredSettings'
 import { DEFAULT_TYPE, PRESETS, TOTP_TYPE, TYPES, typeOf, setCreds, setRevealed, useCreds, varName } from './creds'
 import { TotpCard, TotpRow, useTotpFeed } from './TotpCode'
-import { I, copyText, setUI, useUI } from './ui'
+import { Drawer, I, copyText, setUI, useUI } from './ui'
 
 // Formulir kredensial di area utama: satu grup (mis. odoo) berisi pasangan KUNCI = nilai. Nilai disimpan di Bima dan baru dikirim
 // ke browser lewat tombol Tampilkan, setelah password halaman Cred benar; tanpa itu kolom yang sudah terisi kosong dan hanya
@@ -18,13 +18,14 @@ export default function CredView() {
   const c = useClient()
   const ui = useUI()
   const { list } = useCreds(c)
-  const { g, settings, totp, type } = useLocalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string; type?: string }>()
+  const { g, settings, totp, type, all } = useLocalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string; type?: string; all?: string }>()
   const group = g ? list?.find(x => x.name === g) : undefined
   // nilai yang dibuka ditutup lagi begitu halaman Cred ditinggalkan
   useEffect(() => () => setRevealed(null), [])
   // menu Settings (koneksi Google + spreadsheet); ?g=google = alamat lama halaman koneksi Google
   if (settings || g === 'google') return <CredSettings />
   if (totp) return <TotpList />
+  if (all) return <GlobalView />
   return (
     <div className="iv-col">
       <div className="iv-head">
@@ -48,25 +49,42 @@ function TotpList() {
   const c = useClient()
   const ui = useUI()
   const { list } = useCreds(c)
-  const groups = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).sort((a, b) => a.name.localeCompare(b.name))
-  useTotpFeed(c, groups.filter(g => g.fields.some(f => f.key === 'SEED')).map(g => g.name))
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
+  const q = query.trim().toLowerCase()
+  const all = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).sort((a, b) => a.name.localeCompare(b.name))
+  const groups = q ? all.filter(g => g.name.toLowerCase().includes(q)) : all
+  useTotpFeed(c, all.filter(g => g.fields.some(f => f.key === 'SEED')).map(g => g.name))
+  const opened = open ? all.find(g => g.name === open) : undefined
   return (
     <div className="iv-col">
       <div className="iv-head">
         {!ui.sidebarOpen ? <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: true })} title="Tampilkan sidebar (Ctrl+B)"><I n="sidebar" /></button> : null}
         <span className="iv-head-title">TOTP</span>
-        <span className="iv-pill ok"><I n="shield" s={13} /> {groups.length} akun</span>
+        <span className="iv-pill ok"><I n="shield" s={13} /> {all.length} akun</span>
+        <div className="iv-cred-search iv-cred-search-head">
+          <I n="search" s={14} />
+          <input placeholder="Cari akun TOTP" value={query} spellCheck={false} onChange={e => setQuery(e.target.value)} />
+          {query ? <button className="iv-icon-btn" onClick={() => setQuery('')} title="Bersihkan"><I n="close" s={13} /></button> : null}
+        </div>
       </div>
       <div className="iv-fv-body">
         <div className="iv-totp-list">
-          <p className="iv-cred-hint">Kode dihitung di server dan selalu terlihat, tanpa password. Ikon salin menyalin kode; klik nama akun untuk melihat detailnya. Seed tetap tersembunyi sampai Tampilkan.</p>
+          <p className="iv-cred-hint">Kode dihitung di server dan selalu terlihat, tanpa password. Ikon salin menyalin kode; klik baris untuk melihat detailnya. Seed tetap tersembunyi sampai Tampilkan.</p>
           {!list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
-          {list && !groups.length ? <div className="iv-fv-note">Belum ada akun TOTP. Tambahkan lewat Cred baru, pilih isi cepat TOTP.</div> : null}
+          {list && !all.length ? <div className="iv-fv-note">Belum ada akun TOTP. Tambahkan lewat Cred baru, pilih isi cepat TOTP.</div> : null}
+          {list && all.length && !groups.length ? <div className="iv-fv-note">Tidak ada akun yang cocok dengan &quot;{query.trim()}&quot;.</div> : null}
           {groups.map(g => (
-            <TotpRow key={g.name} name={g.name} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} onOpen={() => router.push(`/cred?g=${encodeURIComponent(g.name)}`)} />
+            <TotpRow key={g.name} name={g.name} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} onOpen={() => setOpen(g.name)} />
           ))}
         </div>
       </div>
+      {opened ? (
+        <Drawer title={opened.name} sub="TOTP" onClose={() => setOpen(null)} wide>
+          <TotpCodeBox group={opened.name} />
+          <CredForm key={opened.name} group={opened} />
+        </Drawer>
+      ) : null}
     </div>
   )
 }
@@ -78,8 +96,59 @@ function TotpCodeBox({ group }: { group: string }) {
   return <TotpCard name={group} onCopy={code => { copyText(code); c.showToast('Kode disalin') }} />
 }
 
+// semua kredensial sekaligus: satu password membuka nilai semua grup, bisa dicari dan disalin per baris
+function GlobalView() {
+  const c = useClient()
+  const ui = useUI()
+  const { list, revealed } = useCreds(c)
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const groups = (list ?? []).filter(g => !q || g.name.toLowerCase().includes(q) || typeOf(g.type).toLowerCase().includes(q) || g.fields.some(f => f.key.toLowerCase().includes(q)))
+  const count = (list ?? []).reduce((n, g) => n + g.fields.length, 0)
+  return (
+    <div className="iv-col">
+      <div className="iv-head">
+        {!ui.sidebarOpen ? <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: true })} title="Tampilkan sidebar (Ctrl+B)"><I n="sidebar" /></button> : null}
+        <span className="iv-head-title">Semua kredensial</span>
+        <span className="iv-pill ok"><I n="shield" s={13} /> {(list ?? []).length} grup, {count} nilai</span>
+        <div className="iv-cred-search iv-cred-search-head">
+          <I n="search" s={14} />
+          <input placeholder="Cari grup, jenis, atau kunci" value={query} spellCheck={false} onChange={e => setQuery(e.target.value)} />
+          {query ? <button className="iv-icon-btn" onClick={() => setQuery('')} title="Bersihkan"><I n="close" s={13} /></button> : null}
+        </div>
+      </div>
+      <div className="iv-fv-body">
+        <div className="iv-cred-global">
+          <RevealBar label="Tampilkan semua" />
+          {!list ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
+          {list && !groups.length ? <div className="iv-fv-note">{q ? `Tidak ada yang cocok dengan "${query.trim()}".` : 'Belum ada kredensial.'}</div> : null}
+          {groups.map(g => (
+            <div key={g.name} className="iv-cred-global-group">
+              <div className="iv-cred-global-head">
+                <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="shield" s={15} /></span>
+                <b>{g.name}</b>
+                <span className="iv-pill">{typeOf(g.type)}</span>
+              </div>
+              {g.fields.map(f => {
+                const value = revealed?.[g.name]?.[f.key]
+                return (
+                  <div key={f.key} className="iv-cred-global-row">
+                    <span className="iv-cred-global-key">{f.key}</span>
+                    <span className="iv-cred-global-val" title={value}>{value ?? (f.empty ? 'belum diisi' : '••••••••')}</span>
+                    {value !== undefined ? <button className="iv-icon-btn" title="Salin nilai" onClick={() => { copyText(value); c.showToast('Disalin') }}><I n="copy" s={15} /></button> : null}
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // tombol Tampilkan: minta password halaman Cred (membuatnya kalau belum ada), lalu membuka nilai semua grup
-function RevealBar() {
+function RevealBar({ label = 'Tampilkan' }: { label?: string }) {
   const c = useClient()
   const { revealed } = useCreds(c)
   const [open, setOpen] = useState(false)
@@ -127,7 +196,7 @@ function RevealBar() {
   if (!open) {
     return (
       <div className="iv-cred-reveal">
-        <button className="iv-btn-mini" onClick={show}><I n="eye" s={15} /> Tampilkan</button>
+        <button className="iv-btn-mini" onClick={show}><I n="eye" s={15} /> {label}</button>
       </div>
     )
   }

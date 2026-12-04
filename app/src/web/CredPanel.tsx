@@ -23,11 +23,12 @@ export default function CredPanel() {
   const { list, err, missing } = useCreds(c)
   const onCred = usePathname() === '/cred'
   const totpCount = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).length
-  const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string }>()
+  const params = useGlobalSearchParams<{ g?: string; new?: string; settings?: string; totp?: string; all?: string }>()
   const [open, setOpen] = useState<Set<string>>(() => new Set()) // folder terbuka; bawaan semua tertutup
   const [closed, setClosed] = useState<Set<string>>(() => new Set()) // folder yang sengaja ditutup, walau grupnya sedang dibuka
   const [extra, setExtra] = useState<string[]>(() => extraTypes())
   const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
   const [addName, setAddName] = useState('')
   const [addErr, setAddErr] = useState('')
   const [sel, setSel] = useState<Set<string>>(() => new Set())
@@ -50,7 +51,9 @@ export default function CredPanel() {
     if (typeOf(g.type) === TOTP_TYPE) continue
     byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
   }
-  const types = [...byType.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const q = query.trim().toLowerCase()
+  const shown = q ? new Map([...byType].map(([t, gs]) => [t, gs.filter(g => g.name.toLowerCase().includes(q) || g.fields.some(f => f.key.toLowerCase().includes(q)))])) : byType
+  const types = [...shown.keys()].filter(t => !q || (shown.get(t) ?? []).length).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const toggle = (t: string) => {
     if (isOpen(t)) {
       setOpen(s => { const n = new Set(s); n.delete(t); return n })
@@ -61,7 +64,7 @@ export default function CredPanel() {
     }
   }
   // folder yang berisi grup yang sedang dibuka ikut terbuka, kecuali pengguna baru saja menutupnya
-  const isOpen = (t: string) => !closed.has(t) && (open.has(t) || (onCred && !!params.g && !!byType.get(t)?.some(g => g.name === params.g)))
+  const isOpen = (t: string) => !!q || (!closed.has(t) && (open.has(t) || (onCred && !!params.g && !!byType.get(t)?.some(g => g.name === params.g))))
   const order = types.flatMap(t => (isOpen(t) ? (byType.get(t) ?? []).map(g => g.name) : []))
 
   const pick = (name: string) => {
@@ -154,7 +157,8 @@ export default function CredPanel() {
     </div>
   )
 
-  const folderGroups = (t: string) => byType.get(t) ?? []
+  const folderGroups = (t: string) => shown.get(t) ?? []
+  const folderAll = (t: string) => byType.get(t) ?? []
   const names = (gs: string[]) => (gs.length > 8 ? `${gs.slice(0, 8).join(', ')} dan ${gs.length - 8} lainnya` : gs.join(', '))
   const cleanType = (s: string) => s.replace(/[[\]*?:/\\']/g, '').trim().slice(0, 24)
   const addFolder = () => {
@@ -189,6 +193,11 @@ export default function CredPanel() {
           </div>
         </form>
       ) : null}
+      <div className="iv-cred-search">
+        <I n="search" s={14} />
+        <input placeholder="Cari grup atau kunci" value={query} spellCheck={false} onChange={e => setQuery(e.target.value)} />
+        {query ? <button className="iv-icon-btn" onClick={() => setQuery('')} title="Bersihkan"><I n="close" s={13} /></button> : null}
+      </div>
       {sel.size ? (
         <div className="iv-cred-bulk">
           <span>{sel.size} dipilih. Seret ke folder untuk memindahkan.</span>
@@ -201,6 +210,12 @@ export default function CredPanel() {
           <>
             <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="gear" s={16} /></span>
             <span className="iv-tree-name"><span className="iv-short-label">Settings</span><span className="iv-short-path">Google dan spreadsheet</span></span>
+          </>
+        ))}
+        {row('all', onCred && !!params.all, () => router.push('/cred?all=1'), (
+          <>
+            <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="list" s={16} /></span>
+            <span className="iv-tree-name"><span className="iv-short-label">Semua</span><span className="iv-short-path">Semua nilai, satu password</span></span>
           </>
         ))}
         {row('totp', onCred && !!params.totp, () => router.push('/cred?totp=1'), (
@@ -233,7 +248,7 @@ export default function CredPanel() {
                 <span className="iv-tree-chev"><I n={isOpen(t) ? 'chevronDown' : 'chevronRight'} s={14} /></span>
                 <span className="iv-tree-ico" style={{ color: 'var(--accent)' }}><I n="folder" s={16} /></span>
                 <span className="iv-tree-name"><span className="iv-short-label">{t}</span></span>
-                {!folderGroups(t).length && extra.some(x => x.toLowerCase() === t.toLowerCase()) ? (
+                {!folderAll(t).length && extra.some(x => x.toLowerCase() === t.toLowerCase()) ? (
                   <button
                     className="iv-cred-folder-del"
                     title={`Hapus folder kosong ${t}`}
@@ -246,20 +261,20 @@ export default function CredPanel() {
                     <I n="trash" s={13} />
                   </button>
                 ) : null}
-                {folderGroups(t).length ? (
+                {folderAll(t).length ? (
                   <button
                     className="iv-cred-folder-del"
                     title={`Hapus folder ${t} beserta isinya`}
                     onClick={e => {
                       e.stopPropagation()
-                      const gs = folderGroups(t).map(g => g.name)
+                      const gs = folderAll(t).map(g => g.name)
                       setPending({ groups: gs, title: `Hapus folder ${t}`, what: `semua ${gs.length} grup di folder ${t}: ${names(gs)}` })
                     }}
                   >
                     <I n="trash" s={13} />
                   </button>
                 ) : null}
-                <span className="iv-tree-count">{folderGroups(t).length}</span>
+                <span className="iv-tree-count">{q ? `${folderGroups(t).length}/${folderAll(t).length}` : folderAll(t).length}</span>
               </>
             ), 2)}
             {!isOpen(t) || !folderGroups(t).length ? null : folderGroups(t).map(g => (
