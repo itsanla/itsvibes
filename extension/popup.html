@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>itsvibes TOTP</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup.js"></script>
+</head>
+<body>
+<header><img src="icon.png" alt=""><b>itsvibes TOTP</b><span id="sub"></span></header>
+
+<form id="setup" hidden>
+  <p>Hubungkan sekali saat online. Kode pairing ada di itsvibes: Pengaturan, Pasangkan perangkat.</p>
+  <label>Kode pairing<input name="code" inputmode="numeric" autocomplete="off" required></label>
+  <label>Sandi halaman Cred<input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Hubungkan</button>
+  <small>Seed TOTP disalin ke browser ini, terenkripsi dengan sandi Cred. Sandi yang sama dipakai untuk membuka ekstensi.</small>
+</form>
+
+<form id="unlock" hidden>
+  <label>Sandi halaman Cred<input name="password" type="password" autocomplete="current-password" required autofocus></label>
+  <button>Buka</button>
+  <a href="#" id="reset">Hapus data dan hubungkan ulang</a>
+</form>
+
+<section id="main" hidden>
+  <input id="q" type="search" placeholder="Cari akun" autocomplete="off">
+  <ul id="list"></ul>
+  <footer>
+    <span id="synced"></span>
+    <button type="button" id="sync" class="ghost">Sinkron</button>
+    <button type="button" id="lock" class="ghost">Kunci</button>
+  </footer>
+  <form id="resync" hidden>
+    <label>Sandi halaman Cred untuk sinkron<input name="password" type="password" required></label>
+    <button>Sinkron sekarang</button>
+  </form>
+</section>
+
+<div id="msg" hidden></div>
+</body>
+</html>

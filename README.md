@@ -146,6 +146,14 @@ Agen tidak membaca nilainya. Prompt sistem yang ditambahkan runner (`CRED_PROMPT
 
 Penjaganya hook `PreToolUse` di runner: alat apa pun yang membuka `creds.json` atau `cred-lock.json` (Bash, Read, Grep, dst.) ditolak, termasuk di mode bypass. Ini penjaga, bukan sandbox: agen berjalan sebagai user yang sama dengan server, jadi jalan memutar yang disengaja masih mungkin. Sesi yang sudah berjalan sebelum fitur ini dipasang belum tahu cara memakainya sampai dimulai ulang.
 
+## Ekstensi TOTP (Brave/Chrome)
+
+`extension/` adalah ekstensi MV3 tanpa build yang menampilkan kode TOTP dari grup Cred berjenis TOTP, tetap jalan offline.
+Saat dihubungkan (kode pairing dari Pengaturan + sandi halaman Cred) seed disalin sekali, disimpan di browser terenkripsi
+PBKDF2 + AES-GCM dengan sandi Cred, lalu kode dihitung lokal. Tombol Sinkron mengambil ulang seed saat online.
+Pasang: unduh `itsvibes-totp-*.zip` dari GitHub Releases (tag `ext-*`), ekstrak, buka `brave://extensions`, nyalakan
+Developer mode, Load unpacked ke folder hasil ekstrak.
+
 ## Browser bersama
 
 Server menyalakan satu Chromium berjendela di layar virtual Xvfb (`:77`) dengan profil tetap

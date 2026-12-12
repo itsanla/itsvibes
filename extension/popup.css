@@ -1,0 +1,35 @@
+:root { --bg: #1a1a1a; --panel: #242424; --border: #333; --text: #ececec; --dim: #a3a3a3; --faint: #6b6b6b; --accent: #d97757; --err: #f87171; --ok: #4ade80; }
+* { box-sizing: border-box; }
+body { margin: 0; width: 340px; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+header img { width: 20px; height: 20px; border-radius: 5px; }
+header #sub { margin-left: auto; color: var(--faint); font-size: 12px; }
+form, #main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+#main { padding: 10px 0 0; gap: 0; }
+p, small { margin: 0; color: var(--dim); }
+small { font-size: 11.5px; color: var(--faint); }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 12px; }
+input { font: inherit; font-size: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; outline: none; }
+input:focus { border-color: var(--accent); }
+button { font: inherit; font-weight: 700; color: var(--bg); background: var(--accent); border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button.ghost { background: transparent; color: var(--dim); font-weight: 500; padding: 4px 8px; }
+button.ghost:hover { color: var(--text); background: var(--panel); }
+a { color: var(--faint); font-size: 12px; text-align: center; }
+#q { margin: 0 12px 6px; }
+#list { list-style: none; margin: 0; padding: 0 4px; max-height: 400px; overflow-y: auto; }
+#list li { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
+#list li:hover { background: var(--panel); }
+#list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+#list .code { font: 600 19px ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace; letter-spacing: 1px; color: var(--text); }
+#list .code.soon { color: var(--accent); }
+#list .copied .code { color: var(--ok); }
+#list .left { width: 22px; text-align: right; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+#list .bad { color: var(--err); font-size: 12px; }
+#list .empty { color: var(--faint); cursor: default; }
+footer { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 12px; border-top: 1px solid var(--border); margin-top: 6px; }
+footer #synced { flex: 1; color: var(--faint); font-size: 11.5px; }
+#resync { border-top: 1px solid var(--border); }
+#msg { margin: 0 12px 12px; padding: 7px 10px; border-radius: 8px; background: #3b1d1d; color: #fca5a5; }
+#msg.ok { background: #16281c; color: #86efac; }
