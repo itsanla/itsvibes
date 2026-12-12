@@ -299,7 +299,7 @@ export default function SessionScreen() {
         />
       </View>
 
-      <AttachSheet visible={att.picker} onClose={att.closePicker} onPick={att.pick} />
+      <AttachSheet visible={att.picker} onClose={att.closePicker} onPick={att.pick} onPhotos={att.addPhotos} remaining={att.remaining} />
 
       <ModelSheet
         visible={modelOpen}

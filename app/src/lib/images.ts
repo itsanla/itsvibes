@@ -36,6 +36,11 @@ export async function pickImages(source: 'library' | 'camera', remaining: number
   return Promise.all(res.assets.slice(0, remaining).map(shrink))
 }
 
+// foto terbaru yang dipilih langsung di sheet Lampirkan (expo-media-library), diperkecil seperti foto dari galeri
+export function attachPhotos(list: { uri: string; width: number; height: number }[]): Promise<Attachment[]> {
+  return Promise.all(list.map(p => shrink(p as ImagePicker.ImagePickerAsset)))
+}
+
 // Web: gambar dari clipboard (Ctrl+V) berupa File, diperkecil dengan jalur yang sama seperti foto dari galeri
 export async function attachFile(file: File): Promise<Attachment> {
   const uri = URL.createObjectURL(file)

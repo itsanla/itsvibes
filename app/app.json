@@ -2,7 +2,7 @@
   "expo": {
     "name": "itsvibes",
     "slug": "itsvibes",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "scheme": "itsvibes",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,7 +10,7 @@
     "backgroundColor": "#0f1115",
     "android": {
       "package": "id.anla.itsvibes",
-      "versionCode": 23,
+      "versionCode": 24,
       "adaptiveIcon": {
         "backgroundColor": "#FDF1E7",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -28,6 +28,17 @@
         {
           "cameraPermission": "itsvibes memakai kamera untuk memotret lalu mengirim fotonya ke Claude",
           "photosPermission": "itsvibes membuka galeri untuk mengirim foto ke Claude"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "itsvibes menampilkan foto terbaru supaya bisa langsung dilampirkan ke Claude",
+          "savePhotosPermission": false,
+          "isAccessMediaLocationEnabled": false,
+          "granularPermissions": [
+            "photo"
+          ]
         }
       ]
     ],

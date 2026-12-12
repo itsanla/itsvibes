@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput } from 'react-native'
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { DEFAULT_URL, useClient } from '../lib/client'
 import { COLUMN_NARROW } from '../lib/layout'
 import { C, mono } from '../lib/theme'
@@ -27,7 +28,7 @@ export default function Pair() {
   }
 
   return (
-    <ScrollView contentContainerStyle={[s.wrap, COLUMN_NARROW]} keyboardShouldPersistTaps="handled">
+    <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={[s.wrap, COLUMN_NARROW]} keyboardShouldPersistTaps="handled">
       <Text style={s.lead}>Buat kode pairing di terminal Bima:</Text>
       <Text selectable style={s.cmd}>itsvibes-pair</Text>
       <Text style={s.lead}>
@@ -44,7 +45,7 @@ export default function Pair() {
       <Pressable style={[s.btn, (busy || code.length !== 6) && { opacity: 0.5 }]} disabled={busy || code.length !== 6} onPress={submit}>
         {busy ? <ActivityIndicator color="#0f1115" /> : <Text style={s.btnText}>Pasangkan</Text>}
       </Pressable>
-    </ScrollView>
+    </KeyboardAwareScrollView>
   )
 }
 

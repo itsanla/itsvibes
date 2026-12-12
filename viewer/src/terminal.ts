@@ -112,6 +112,30 @@ term.attachCustomKeyEventHandler(e => {
 })
 
 new ResizeObserver(() => !replaying && fit.fit()).observe(box)
+
+// WebView Android tidak menggulir xterm dengan sentuhan: geseran jari diterjemahkan ke scrollLines di layar biasa, atau ke
+// panah atas/bawah di layar penuh (less, vim, htop) yang tidak punya scrollback. Ketukan tanpa geser tetap membuka keyboard.
+let touchY: number | null = null
+let pulled = 0
+box.addEventListener('touchstart', e => {
+  touchY = e.touches.length === 1 ? e.touches[0].clientY : null
+  pulled = 0
+}, { passive: true, capture: true })
+box.addEventListener('touchmove', e => {
+  if (touchY === null || e.touches.length !== 1) return
+  const y = e.touches[0].clientY
+  pulled += touchY - y
+  touchY = y
+  e.preventDefault()
+  e.stopPropagation()
+  const line = box.clientHeight / term.rows
+  const n = Math.trunc(pulled / line)
+  if (!n) return
+  pulled -= n * line
+  if (term.buffer.active.type === 'alternate') send({ t: 'in', d: (n > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(n)) })
+  else term.scrollLines(n)
+}, { passive: false, capture: true })
+box.addEventListener('touchend', () => { touchY = null }, { passive: true, capture: true })
 window.addEventListener('focus', () => term.focus())
 document.addEventListener('visibilitychange', () => !document.hidden && term.focus())
 

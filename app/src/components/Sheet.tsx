@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { Animated, Dimensions, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useKeyboardState } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { C } from '../lib/theme'
 import Icon from './Icon'
@@ -26,6 +27,9 @@ export default function Sheet({ visible, onClose, title, onBack, right, children
   const [y] = useState(() => new Animated.Value(height))
   const [fade] = useState(() => new Animated.Value(0))
   const [mounted, setMounted] = useState(visible)
+  // Modal Android tidak ikut mengecil saat keyboard muncul (edge-to-edge), jadi sheet diangkat setinggi keyboard supaya
+  // kolom isian (sandi, ganti nama) tidak tertutup. keyboard-controller ikut memantau jendela Modal; di web hasilnya 0.
+  const kb = useKeyboardState(k => (k.isVisible ? k.height : 0))
 
   useEffect(() => {
     if (visible) {
@@ -67,7 +71,7 @@ export default function Sheet({ visible, onClose, title, onBack, right, children
       <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
-      <Animated.View style={[s.sheet, Platform.OS === 'web' && s.sheetWeb, { maxHeight: height - insets.top - 24, transform: [{ translateY: y }, { scale: y.interpolate({ inputRange: [0, height], outputRange: [1, 0.9], extrapolate: 'clamp' }) }] }]}>
+      <Animated.View style={[s.sheet, Platform.OS === 'web' && s.sheetWeb, { bottom: kb, maxHeight: height - insets.top - 24 - kb, transform: [{ translateY: y }, { scale: y.interpolate({ inputRange: [0, height], outputRange: [1, 0.9], extrapolate: 'clamp' }) }] }]}>
         <View {...pan.panHandlers}>
           <View style={s.handle} />
           <View style={s.header}>
@@ -80,10 +84,10 @@ export default function Sheet({ visible, onClose, title, onBack, right, children
         </View>
         <Body
           style={{ flexGrow: 0 }}
-          contentContainerStyle={scroll ? { paddingHorizontal: 16, paddingBottom: insets.bottom + 20 } : undefined}
+          contentContainerStyle={scroll ? { paddingHorizontal: 16, paddingBottom: (kb ? 0 : insets.bottom) + 20 } : undefined}
           keyboardShouldPersistTaps="handled"
         >
-          {scroll ? children : <View style={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 20 }}>{children}</View>}
+          {scroll ? children : <View style={{ paddingHorizontal: 16, paddingBottom: (kb ? 0 : insets.bottom) + 20 }}>{children}</View>}
         </Body>
       </Animated.View>
     </Modal>

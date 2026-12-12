@@ -1,8 +1,8 @@
 import * as Clipboard from 'expo-clipboard'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { CredGroup, CredSync, DriveFolder, GoogleStatus } from '../../../shared/protocol'
 import Icon from '../components/Icon'
@@ -56,7 +56,7 @@ export default function CredScreen() {
     )
   }
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: C.bg }}>
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={[s.header, { paddingTop: insets.top + 6 }]}>
         <Pressable style={s.hbtn} onPress={() => drawer.open()} hitSlop={8} accessibilityLabel="Menu">
           <Icon name="menu" size={24} />
@@ -64,10 +64,11 @@ export default function CredScreen() {
         <Text style={s.title} numberOfLines={1}>{title}</Text>
         {group ? <View style={s.pill}><Icon name="shield" size={13} color={C.ok} /><Text style={s.pillText}>Di Bima</Text></View> : null}
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 12 }} keyboardShouldPersistTaps="handled">
+      {/* kolom yang sedang diisi digulir ke atas keyboard */}
+      <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 12 }} keyboardShouldPersistTaps="handled">
         {body}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
+    </View>
   )
 }
 
