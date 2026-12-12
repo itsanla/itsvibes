@@ -21,7 +21,7 @@ import { CALLBACK_PATH, googleApi, googleCallback } from './googleoauth.ts'
 import { credSyncApi, startCredSync } from './credsync.ts'
 import { projectsApi } from './projects.ts'
 import { searchSessions } from './search.ts'
-import { attachTerminal, setTerminalEnabled, terminalEnabled } from './terminal.ts'
+import { TermError, attachTerminal, listTermSessions, setTerminalEnabled, termSessionsApi, terminalEnabled } from './terminal.ts'
 import { diskAgentById, diskAgentItems, diskAgents, findFile, history, historyFrom, userImages, isAutomated, listFiles, liveElsewhere, meta } from './sessions.ts'
 import { PROTOCOL_VERSION } from '../../shared/protocol.ts'
 import type { BrowserClientMsg, ClientMessage, ServerMessage, SessionSummary } from '../../shared/protocol.ts'
@@ -397,6 +397,17 @@ const server = http.createServer(async (req, res) => {
           setTerminalEnabled(b.enabled)
         }
         return json(res, 200, { enabled: terminalEnabled() })
+      }
+      // sesi terminal di tab Terminal: GET daftar, POST baru {name?, cwd?}, PATCH /<id> {name}, DELETE /<id>
+      if (url.pathname === '/api/terminals' || url.pathname.startsWith('/api/terminals/')) {
+        const method = req.method ?? 'GET'
+        const id = decodeURIComponent(url.pathname.slice('/api/terminals/'.length))
+        try {
+          if (method === 'GET') return json(res, 200, { enabled: terminalEnabled(), list: listTermSessions() })
+          return json(res, 200, { enabled: terminalEnabled(), list: termSessionsApi(method, url.pathname === '/api/terminals' ? '' : id, await body(req)) })
+        } catch (e) {
+          return json(res, e instanceof TermError ? e.status : 500, { error: (e as Error).message })
+        }
       }
       // perangkat yang sudah terpasang boleh membuat kode untuk perangkat lain (browser baru), tanpa SSH ke Bima
       if (url.pathname === '/api/pair-code' && req.method === 'POST') return json(res, 200, { code: createPairCode() })

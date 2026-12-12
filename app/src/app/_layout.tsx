@@ -58,6 +58,8 @@ function Shell() {
           <Stack.Screen name="session/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="folder" options={{ headerShown: false }} />
           <Stack.Screen name="code" options={{ headerShown: false }} />
+          <Stack.Screen name="cred" options={{ headerShown: false }} />
+          <Stack.Screen name="terminal" options={{ headerShown: false }} />
         </Stack>
       </View>
       {!wide && c.paired ? <SideDrawer /> : null}

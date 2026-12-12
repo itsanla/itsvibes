@@ -4,7 +4,7 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, TreeListing, TreeSearch } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
 
 // Satu koneksi WebSocket ke itsvibes-server untuk seluruh aplikasi. Layar membaca state lewat useClient().
 
@@ -48,6 +48,8 @@ class Client {
   planBy = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang dilihat di panel penggunaan
   settings: AiSettings | null = null
   terminalEnabled = false // terminal di drawer, dinyalakan di Pengaturan (bawaan mati di server)
+  terms: TermSession[] | null = null // sesi tab Terminal (null = belum dimuat)
+  termsErr = ''
   plan: PlanInfo | null = null // kuota sumber aktif, diperbarui server secara berkala
   tokens = new Map<string, number>() // token konteks per sesi, diperbarui selama Claude menjawab
   toast: string | null = null
@@ -414,6 +416,35 @@ class Client {
   async setTerminal(enabled: boolean) {
     this.terminalEnabled = (await this.api<{ enabled: boolean }>('/api/terminal', 'POST', { enabled })).enabled
     this.changed()
+  }
+  // sesi tab Terminal: tersimpan di server, sama di web dan HP; tiap sesi mengingat folder terakhir shell-nya
+  private setTerms(r: { enabled: boolean; list: TermSession[] }) {
+    this.terminalEnabled = r.enabled
+    this.terms = r.list
+    this.termsErr = ''
+    this.changed()
+    return r.list
+  }
+  async loadTerms() {
+    try {
+      return this.setTerms(await this.api<{ enabled: boolean; list: TermSession[] }>('/api/terminals'))
+    } catch (e) {
+      // server lama (belum di-restart) belum punya /api/terminals
+      this.termsErr = (e as { status?: number }).status === 404 ? 'Server Bima belum mengenal tab Terminal. Jalankan systemctl --user restart itsvibes di Bima.' : e instanceof Error ? e.message : String(e)
+      this.changed()
+      return null
+    }
+  }
+  async newTerm(cwd?: string, name?: string) {
+    const before = new Set((this.terms ?? []).map(t => t.id))
+    const list = this.setTerms(await this.api<{ enabled: boolean; list: TermSession[] }>('/api/terminals', 'POST', { cwd, name }))
+    return list.find(t => !before.has(t.id)) ?? list[0]
+  }
+  async renameTerm(id: string, name: string) {
+    return this.setTerms(await this.api<{ enabled: boolean; list: TermSession[] }>(`/api/terminals/${encodeURIComponent(id)}`, 'PATCH', { name }))
+  }
+  async deleteTerm(id: string) {
+    return this.setTerms(await this.api<{ enabled: boolean; list: TermSession[] }>(`/api/terminals/${encodeURIComponent(id)}`, 'DELETE'))
   }
   // halaman terminal (/terminal.html di Bima); token lewat fragmen #. keys: baris tombol Esc/Ctrl/Tab/panah untuk HP
   terminalUrl(id: string, cwd: string, keys = false): string {

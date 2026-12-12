@@ -218,6 +218,7 @@ export default function SessionScreen() {
         </View>
       ) : null}
 
+      <View style={{ flex: 1 }}>
       <FlatList
         ref={list}
         inverted
@@ -263,6 +264,19 @@ export default function SessionScreen() {
           chat?.loading ? <ActivityIndicator style={{ margin: 16 }} color={C.accent} /> : chat?.before === null && chat.loaded ? <Text style={s.start}>Awal sesi</Text> : undefined
         }
       />
+      {away ? (
+        <Pressable
+          style={s.latest}
+          accessibilityLabel="Ke pesan terbaru"
+          onPress={() => {
+            jumping.current = null
+            list.current?.scrollToOffset({ offset: 0, animated: true })
+          }}
+        >
+          <Icon name="chevronDown" size={22} />
+        </Pressable>
+      ) : null}
+      </View>
 
       <View style={[{ paddingBottom: insets.bottom + 8, paddingTop: 6 }, wide && COLUMN]}>
         {run?.compactingSince ? <CompactBar since={run.compactingSince} /> : null}
@@ -378,6 +392,7 @@ export default function SessionScreen() {
 }
 
 const s = StyleSheet.create({
+  latest: { position: 'absolute', right: 16, bottom: 10, width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: C.panel2, borderWidth: 1, borderColor: C.border, elevation: 4 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.bg, paddingHorizontal: 14, paddingBottom: 10 },
   back: { padding: 6 },
   title: { color: C.text, fontSize: 16, fontWeight: '700' },

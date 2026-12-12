@@ -37,6 +37,8 @@ export interface SearchResult { q: string; total: number; sessions: SearchSessio
 
 // Mode Folder di sidebar web: pintasan folder (tersimpan di Bima) dan pohon berkas yang dimuat per folder
 export interface FolderShortcut { id: string; label: string; path: string }
+// sesi terminal di tab Terminal: shell bernama yang mengingat folder terakhirnya (live = PTY sedang hidup di server)
+export interface TermSession { id: string; name: string; cwd: string; created: number; used: number; live: boolean }
 // halaman Cred: grup kredensial dan nama variabelnya (nilai tidak pernah dikirim ke klien)
 // empty = kunci dibuat agen tanpa nilai, menunggu diisi di tab Cred
 export interface CredField { key: string; variable: string; empty?: boolean }

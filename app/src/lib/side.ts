@@ -4,10 +4,10 @@ import { Platform } from 'react-native'
 import { drawer } from './drawer'
 import { codeUrl, lastCodeFile } from './projects'
 
-// Keadaan sidebar HP (pasangan web/ui.ts): tab yang dibuka (Sesi, Folder, Kode), project mode Kode, dan penampilan Drive.
+// Keadaan sidebar HP (pasangan web/ui.ts): tab yang dibuka (Sesi, Folder, Kode, Cred, Terminal), project mode Kode, dan penampilan Drive.
 // Disimpan di berkas aplikasi supaya tetap sama setelah aplikasi dibuka ulang.
 
-export type SideMode = 'sesi' | 'folder' | 'kode'
+export type SideMode = 'sesi' | 'folder' | 'kode' | 'cred' | 'terminal'
 export type Sort = 'name' | 'mtime' | 'size'
 export type View = 'list' | 'grid'
 export interface Side { mode: SideMode; codeRoot?: string; all: boolean; sort: Sort; view: View }
@@ -27,7 +27,7 @@ void prefsFile()
     if (!raw) return
     const v = JSON.parse(raw) as Partial<Side>
     side = {
-      mode: v.mode === 'folder' || (v.mode === 'kode' && v.codeRoot) ? v.mode : 'sesi',
+      mode: v.mode === 'folder' || v.mode === 'kode' || v.mode === 'cred' || v.mode === 'terminal' ? v.mode : 'sesi',
       codeRoot: typeof v.codeRoot === 'string' ? v.codeRoot : undefined,
       all: !!v.all,
       sort: v.sort === 'mtime' || v.sort === 'size' ? v.sort : 'name',

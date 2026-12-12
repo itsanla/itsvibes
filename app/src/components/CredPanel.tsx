@@ -1,0 +1,248 @@
+import { router, useGlobalSearchParams, usePathname } from 'expo-router'
+import { useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import type { CredGroup } from '../../../shared/protocol'
+import { useClient } from '../lib/client'
+import { drawer } from '../lib/drawer'
+import { C } from '../lib/theme'
+import { DEFAULT_TYPE, TOTP_TYPE, TYPES, setCreds, setRevealed, typeOf, useCreds } from '../web/creds'
+import Icon from './Icon'
+import Sheet, { Group, Row, SectionLabel } from './Sheet'
+
+// Tab Cred di drawer HP (pasangan web/CredPanel): menu Semua, TOTP, dan Pengaturan, lalu grup kredensial per jenis sebagai folder
+// yang bisa dilipat. Ketuk grup membuka formulirnya (layar /cred). Tahan grup untuk memindah atau menghapusnya; "Pilih banyak"
+// memindah/menghapus beberapa grup sekaligus. Menghapus wajib password halaman Cred.
+
+const rank = (t: string) => (t === DEFAULT_TYPE ? 1e3 : TYPES.includes(t) ? TYPES.indexOf(t) : 100)
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+type Href = `/cred?${string}`
+
+export function openCred(href: Href) {
+  drawer.close()
+  router.replace(href)
+}
+
+interface Menu { groups: string[]; title: string; step: 'menu' | 'move' | 'delete' }
+
+export default function CredPanel() {
+  const c = useClient()
+  const { list, err, missing } = useCreds(c)
+  const onCred = usePathname() === '/cred'
+  const params = useGlobalSearchParams<{ g?: string }>()
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  const [query, setQuery] = useState('')
+  const [sel, setSel] = useState<Set<string> | null>(null) // null = bukan mode pilih
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const [pw, setPw] = useState('')
+  const [newType, setNewType] = useState('')
+  const [menuErr, setMenuErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  if (missing) return <Text style={s.note}>Server Bima belum mengenal halaman Cred. Jalankan systemctl --user restart itsvibes di Bima.</Text>
+
+  const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== TOTP_TYPE).map(t => [t, []]))
+  for (const g of list ?? []) {
+    if (typeOf(g.type) === TOTP_TYPE) continue
+    byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
+  }
+  const q = query.trim().toLowerCase()
+  const match = (g: CredGroup) => !q || g.name.toLowerCase().includes(q) || g.fields.some(f => f.key.toLowerCase().includes(q))
+  const types = [...byType.keys()].filter(t => !q || byType.get(t)!.some(match)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const isOpen = (t: string) => !!q || open.has(t) || (onCred && !!params.g && !!byType.get(t)?.some(g => g.name === params.g))
+  const toggle = (t: string) => setOpen(o => {
+    const n = new Set(o)
+    if (isOpen(t)) n.delete(t)
+    else n.add(t)
+    return n
+  })
+  const totpCount = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).length
+  const allTypes = [...new Set([...TYPES, ...(list ?? []).map(g => typeOf(g.type))])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+
+  const closeMenu = () => {
+    setMenu(null)
+    setPw('')
+    setNewType('')
+    setMenuErr('')
+  }
+  const moveTo = (names: string[], type: string) => {
+    const t = type.trim()
+    if (!t) return
+    setBusy(true)
+    c.moveCreds(names, t).then(
+      l => {
+        setCreds(l)
+        setBusy(false)
+        setSel(null)
+        setOpen(o => new Set(o).add(t))
+        closeMenu()
+        c.showToast(`${names.length} grup dipindah ke ${t}`)
+      },
+      e => {
+        setBusy(false)
+        setMenuErr(errText(e))
+      },
+    )
+  }
+  const remove = (names: string[]) => {
+    setBusy(true)
+    c.deleteCreds(names, pw).then(
+      l => {
+        setCreds(l)
+        setRevealed(null)
+        setBusy(false)
+        setSel(null)
+        closeMenu()
+        c.showToast(`${names.length} grup dihapus`)
+        if (params.g && names.includes(params.g)) router.replace('/cred?new=1')
+      },
+      e => {
+        setBusy(false)
+        setMenuErr(errText(e))
+      },
+    )
+  }
+  const tapGroup = (name: string) => {
+    if (!sel) return openCred(`/cred?g=${encodeURIComponent(name)}`)
+    setSel(s0 => {
+      const n = new Set(s0)
+      if (n.has(name)) n.delete(name)
+      else n.add(name)
+      return n
+    })
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      {sel ? (
+        <View style={s.selBar}>
+          <Text style={s.selText}>{sel.size} dipilih</Text>
+          <View style={{ flex: 1 }} />
+          <Pressable style={s.mini} disabled={!sel.size} onPress={() => setMenu({ groups: [...sel], title: `${sel.size} grup`, step: 'move' })}><Text style={[s.miniText, !sel.size && s.off]}>Pindah</Text></Pressable>
+          <Pressable style={s.mini} disabled={!sel.size} onPress={() => setMenu({ groups: [...sel], title: `${sel.size} grup`, step: 'delete' })}><Text style={[s.miniText, { color: C.err }, !sel.size && s.off]}>Hapus</Text></Pressable>
+          <Pressable style={s.mini} onPress={() => setSel(null)}><Text style={s.miniText}>Batal</Text></Pressable>
+        </View>
+      ) : (
+        <Pressable style={s.newBtn} onPress={() => openCred('/cred?new=1')}>
+          <Icon name="plus" size={18} color={C.bg} />
+          <Text style={s.newText}>Cred baru</Text>
+        </Pressable>
+      )}
+      <View style={s.search}>
+        <Icon name="search" size={16} color={C.dim} />
+        <TextInput style={s.searchInput} value={query} onChangeText={setQuery} placeholder="Cari grup atau kunci" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} />
+        {query ? <Pressable hitSlop={8} onPress={() => setQuery('')}><Icon name="close" size={15} color={C.dim} /></Pressable> : null}
+      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
+        <Item icon="list" label="Semua kredensial" onPress={() => openCred('/cred?all=1')} />
+        <Item icon="shield" label="TOTP" count={totpCount} onPress={() => openCred('/cred?totp=1')} />
+        <Item icon="settings" label="Pengaturan sinkron" onPress={() => openCred('/cred?settings=1')} />
+        <View style={s.sep} />
+        {err ? <Text style={[s.note, { color: C.err }]}>{err}</Text> : null}
+        {!list && !err ? <Text style={s.note}>Memuat…</Text> : null}
+        {types.map(t => {
+          const gs = byType.get(t)!.filter(match)
+          return (
+            <View key={t}>
+              <Pressable
+                style={({ pressed }) => [s.folder, pressed && s.pressed]}
+                onPress={() => toggle(t)}
+                onLongPress={() => gs.length && setMenu({ groups: gs.map(g => g.name), title: `Folder ${t}`, step: 'delete' })}
+              >
+                <Icon name={isOpen(t) ? 'chevronDown' : 'chevronRight'} size={15} color={C.faint} />
+                <Icon name="folder" size={17} color={C.dim} />
+                <Text style={s.folderName} numberOfLines={1}>{t}</Text>
+                <Text style={s.count}>{gs.length}</Text>
+              </Pressable>
+              {isOpen(t) ? gs.map(g => {
+                const on = sel ? sel.has(g.name) : onCred && params.g === g.name
+                return (
+                  <Pressable
+                    key={g.name}
+                    style={({ pressed }) => [s.group, (pressed || on) && s.pressed]}
+                    onPress={() => tapGroup(g.name)}
+                    onLongPress={() => !sel && setMenu({ groups: [g.name], title: g.name, step: 'menu' })}
+                  >
+                    {sel ? <View style={[s.box, on && s.boxOn]}>{on ? <Icon name="check" size={13} color={C.bg} strokeWidth={3} /> : null}</View> : <Icon name="key" size={16} color={on ? C.accent : C.faint} />}
+                    <Text style={s.groupName} numberOfLines={1}>{g.name}</Text>
+                    <Text style={s.count}>{g.fields.length}</Text>
+                  </Pressable>
+                )
+              }) : null}
+            </View>
+          )
+        })}
+      </ScrollView>
+
+      <Sheet
+        visible={!!menu}
+        onClose={closeMenu}
+        title={menu?.step === 'move' ? `Pindahkan ${menu.title}` : menu?.step === 'delete' ? `Hapus ${menu.title}?` : menu?.title}
+        onBack={menu && menu.step !== 'menu' && menu.groups.length === 1 && !sel ? () => { setMenu({ ...menu, step: 'menu' }); setMenuErr('') } : undefined}
+      >
+        {menu?.step === 'menu' ? (
+          <Group>
+            <Row first title="Buka" onPress={() => { const g = menu.groups[0]; closeMenu(); openCred(`/cred?g=${encodeURIComponent(g)}`) }} />
+            <Row title="Pindah ke jenis lain" onPress={() => setMenu({ ...menu, step: 'move' })} />
+            <Row title="Pilih banyak" onPress={() => { setSel(new Set(menu.groups)); closeMenu() }} />
+            <Row last title="Hapus" onPress={() => setMenu({ ...menu, step: 'delete' })} />
+          </Group>
+        ) : menu?.step === 'move' ? (
+          <>
+            <SectionLabel>Jenis tujuan</SectionLabel>
+            <Group>
+              {allTypes.map((t, i) => <Row key={t} first={i === 0} last={i === allTypes.length - 1} title={t} onPress={() => moveTo(menu.groups, t)} />)}
+            </Group>
+            <SectionLabel>Atau jenis baru</SectionLabel>
+            <TextInput style={s.input} value={newType} onChangeText={setNewType} placeholder="Nama jenis" placeholderTextColor={C.faint} autoCorrect={false} maxLength={24} onSubmitEditing={() => moveTo(menu.groups, newType)} />
+            <Pressable style={[s.btn, (!newType.trim() || busy) && s.off]} disabled={!newType.trim() || busy} onPress={() => moveTo(menu.groups, newType)}><Text style={s.btnText}>Pindahkan</Text></Pressable>
+            {menuErr ? <Text style={s.err}>{menuErr}</Text> : null}
+          </>
+        ) : menu ? (
+          <>
+            <Text style={s.warn}>{menu.groups.length > 1 ? `${menu.groups.length} grup (${menu.groups.slice(0, 6).join(', ')}${menu.groups.length > 6 ? ', …' : ''})` : `Grup ${menu.groups[0]}`} dihapus dari Bima beserta nilainya. Masukkan password halaman Cred.</Text>
+            <TextInput style={s.input} value={pw} onChangeText={setPw} secureTextEntry autoFocus placeholder="Password halaman Cred" placeholderTextColor={C.faint} onSubmitEditing={() => pw && remove(menu.groups)} />
+            <Pressable style={[s.btn, { backgroundColor: C.err }, (!pw || busy) && s.off]} disabled={!pw || busy} onPress={() => remove(menu.groups)}><Text style={s.btnText}>{busy ? 'Menghapus…' : 'Hapus'}</Text></Pressable>
+            {menuErr ? <Text style={s.err}>{menuErr}</Text> : null}
+          </>
+        ) : null}
+      </Sheet>
+    </View>
+  )
+}
+
+function Item({ icon, label, count, onPress }: { icon: string; label: string; count?: number; onPress: () => void }) {
+  return (
+    <Pressable style={({ pressed }) => [s.folder, pressed && s.pressed]} onPress={onPress}>
+      <Icon name={icon} size={18} color={C.accent} />
+      <Text style={s.folderName}>{label}</Text>
+      {count !== undefined ? <Text style={s.count}>{count}</Text> : null}
+    </Pressable>
+  )
+}
+
+const s = StyleSheet.create({
+  newBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginHorizontal: 12, marginBottom: 10, backgroundColor: C.accent, borderRadius: 12, paddingVertical: 11 },
+  newText: { color: C.bg, fontWeight: '800', fontSize: 15 },
+  selBar: { flexDirection: 'row', alignItems: 'center', gap: 4, marginHorizontal: 12, marginBottom: 10, paddingLeft: 12, borderRadius: 12, backgroundColor: C.panel2, minHeight: 44 },
+  selText: { color: C.text, fontWeight: '700' },
+  mini: { paddingHorizontal: 10, paddingVertical: 10 },
+  miniText: { color: C.accent, fontWeight: '700' },
+  off: { opacity: 0.4 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, marginBottom: 6, backgroundColor: C.bg, borderRadius: 10, paddingHorizontal: 10 },
+  searchInput: { flex: 1, color: C.text, fontSize: 14, paddingVertical: 8 },
+  sep: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginVertical: 6, marginHorizontal: 12 },
+  note: { color: C.dim, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8, lineHeight: 19 },
+  folder: { flexDirection: 'row', alignItems: 'center', gap: 9, marginHorizontal: 8, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 10 },
+  folderName: { flex: 1, color: C.text, fontSize: 15 },
+  count: { color: C.faint, fontSize: 12 },
+  group: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, paddingLeft: 38, paddingRight: 10, paddingVertical: 9, borderRadius: 10 },
+  groupName: { flex: 1, color: C.text, fontSize: 14 },
+  pressed: { backgroundColor: C.panel2 },
+  box: { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, borderColor: C.dim, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: C.accent, borderColor: C.accent },
+  input: { backgroundColor: C.card, color: C.text, fontSize: 16, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 12 },
+  btn: { backgroundColor: C.accent, borderRadius: 14, paddingVertical: 13, alignItems: 'center' },
+  btnText: { color: C.bg, fontWeight: '800', fontSize: 15 },
+  warn: { color: C.dim, fontSize: 15, lineHeight: 21, marginBottom: 14, marginHorizontal: 4 },
+  err: { color: C.err, fontSize: 14, marginTop: 10, marginHorizontal: 4 },
+})

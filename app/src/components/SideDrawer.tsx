@@ -5,12 +5,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useClient } from '../lib/client'
 import { drawer, useDrawerOpen } from '../lib/drawer'
 import { C } from '../lib/theme'
-import { setSide, useSide } from '../lib/side'
+import { type SideMode, setSide, useSide } from '../lib/side'
+import BrowserSheet from './BrowserSheet'
 import CodePanel from './CodePanel'
+import CredPanel from './CredPanel'
 import FolderPanel from './FolderPanel'
 import Icon from './Icon'
 import NotifToggle from './NotifToggle'
 import SessionList from './SessionList'
+import TerminalPanel from './TerminalPanel'
+
+// lima tab utama: ikon di atas label pendek dengan lebar sama, supaya muat di drawer HP yang sempit
+const TABS: { mode: SideMode; label: string; icon: string }[] = [
+  { mode: 'sesi', label: 'Sesi', icon: 'chat' },
+  { mode: 'folder', label: 'Folder', icon: 'folder' },
+  { mode: 'kode', label: 'Kode', icon: 'code' },
+  { mode: 'cred', label: 'Cred', icon: 'key' },
+  { mode: 'terminal', label: 'Terminal', icon: 'terminal' },
+]
 
 // Sidebar kiri di HP (pola aplikasi Gemini): masuk dari kiri di atas percakapan, latar meredup. Ditutup dengan ketuk latar,
 // memilih sesi, atau tombol back Android (kembali ke percakapan yang sedang dibuka, bukan keluar aplikasi).
@@ -22,8 +34,9 @@ export default function SideDrawer() {
   const width = Math.min(360, Math.round(Dimensions.get('window').width * 0.86))
   const [x] = useState(() => new Animated.Value(-width))
   const [mounted, setMounted] = useState(false)
+  const [browser, setBrowser] = useState(false)
   const side = useSide()
-  const mode = side.mode === 'kode' && !side.codeRoot ? 'sesi' : side.mode
+  const mode = side.mode
   const folderMode = mode !== 'sesi'
 
   useEffect(() => {
@@ -65,39 +78,45 @@ export default function SideDrawer() {
           <View style={[s.dot, { backgroundColor: dot }]} />
           <Text style={s.title}>itsvibes</Text>
           <View style={{ flex: 1 }} />
+          <Pressable onPress={() => setBrowser(true)} hitSlop={12} accessibilityLabel="Browser">
+            <Icon name="globe" size={22} />
+          </Pressable>
           <NotifToggle />
           <Pressable onPress={() => go('/settings')} hitSlop={12}>
             <Icon name="settings" size={22} />
           </Pressable>
         </View>
         <View style={s.tabs}>
-          <Pressable style={[s.tab, !folderMode && s.tabOn]} onPress={() => setSide({ mode: 'sesi' })}>
-            <Text style={[s.tabText, !folderMode && s.tabTextOn]}>Sesi</Text>
-            {folderMode && live.length ? (
-              <View style={[s.badge, { backgroundColor: asking ? C.warn : working ? C.accent : C.panel2 }]}>
-                <Text style={[s.badgeText, !asking && !working && { color: C.text }]}>{live.length}</Text>
-              </View>
-            ) : null}
-          </Pressable>
-          <Pressable style={[s.tab, mode === 'folder' && s.tabOn]} onPress={() => setSide({ mode: 'folder' })}>
-            <Text style={[s.tabText, mode === 'folder' && s.tabTextOn]}>Folder</Text>
-          </Pressable>
-          {side.codeRoot ? (
-            <Pressable style={[s.tab, mode === 'kode' && s.tabOn]} onPress={() => setSide({ mode: 'kode' })}>
-              <Text style={[s.tabText, mode === 'kode' && s.tabTextOn]}>Kode</Text>
-            </Pressable>
-          ) : null}
+          {TABS.map(t => {
+            const on = mode === t.mode
+            return (
+              <Pressable key={t.mode} style={[s.tab, on && s.tabOn]} onPress={() => setSide({ mode: t.mode })} accessibilityLabel={t.label}>
+                <Icon name={t.icon} size={19} color={on ? C.accent : C.dim} />
+                <Text style={[s.tabText, on && s.tabTextOn]} numberOfLines={1}>{t.label}</Text>
+                {t.mode === 'sesi' && folderMode && live.length ? (
+                  <View style={[s.badge, { backgroundColor: asking ? C.warn : working ? C.accent : C.panel2 }]}>
+                    <Text style={[s.badgeText, !asking && !working && { color: C.text }]}>{live.length}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            )
+          })}
         </View>
-        {mode === 'folder' ? <FolderPanel /> : mode === 'kode' ? <CodePanel /> : (
-          <>
-            <Pressable style={s.newBtn} onPress={() => go('/new')}>
-              <Icon name="plus" size={18} color={C.bg} />
-              <Text style={s.newText}>Sesi baru</Text>
-            </Pressable>
-            <SessionList activeId={active} />
-          </>
-        )}
+        {mode === 'folder' ? <FolderPanel />
+          : mode === 'kode' ? (side.codeRoot ? <CodePanel /> : <Text style={s.note}>Belum ada project yang dibuka. Buka project dari tombol Project di sesi, atau dari menu folder di tab Folder.</Text>)
+          : mode === 'cred' ? <CredPanel />
+          : mode === 'terminal' ? <TerminalPanel />
+          : (
+            <>
+              <Pressable style={s.newBtn} onPress={() => go('/new')}>
+                <Icon name="plus" size={18} color={C.bg} />
+                <Text style={s.newText}>Sesi baru</Text>
+              </Pressable>
+              <SessionList activeId={active} />
+            </>
+          )}
       </Animated.View>
+      {browser ? <BrowserSheet onClose={() => setBrowser(false)} /> : null}
     </View>
   )
 }
@@ -110,11 +129,12 @@ const s = StyleSheet.create({
   title: { color: C.text, fontSize: 19, fontWeight: '700' },
   newBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginHorizontal: 12, marginBottom: 10, backgroundColor: C.accent, borderRadius: 12, paddingVertical: 11 },
   tabs: { flexDirection: 'row', gap: 4, marginHorizontal: 12, marginBottom: 10, padding: 3, borderRadius: 11, backgroundColor: C.bg },
-  tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 7, borderRadius: 9 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, paddingTop: 7, paddingBottom: 5, borderRadius: 9 },
   tabOn: { backgroundColor: C.panel2 },
-  tabText: { color: C.dim, fontSize: 14, fontWeight: '600' },
+  tabText: { color: C.dim, fontSize: 10.5, fontWeight: '600' },
   tabTextOn: { color: C.text },
-  badge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { color: '#0f1115', fontSize: 11, fontWeight: '800' },
+  badge: { position: 'absolute', top: 2, right: 4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  note: { color: C.dim, fontSize: 13, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 8 },
+  badgeText: { color: '#0f1115', fontSize: 10, fontWeight: '800' },
   newText: { color: C.bg, fontWeight: '800', fontSize: 15 },
 })

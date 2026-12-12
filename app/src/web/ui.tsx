@@ -2,8 +2,8 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyn
 
 // ---------- keadaan antarmuka desktop (disimpan di localStorage) ----------
 
-// sideMode: isi sidebar, daftar sesi, pintasan folder (mode Folder), pohon berkas project (mode Kode, codeRoot = folder project), atau grup kredensial (Cred)
-interface UIState { sidebarOpen: boolean; sidebarWidth: number; sideMode: 'sesi' | 'folder' | 'kode' | 'cred'; codeRoot?: string; panelOpen: boolean; terminal: string | null; settings: boolean; shortcuts: boolean; search: boolean }
+// sideMode: isi sidebar, daftar sesi, pintasan folder (mode Folder), pohon berkas project (mode Kode, codeRoot = folder project), grup kredensial (Cred), atau sesi terminal (Terminal)
+interface UIState { sidebarOpen: boolean; sidebarWidth: number; sideMode: 'sesi' | 'folder' | 'kode' | 'cred' | 'terminal'; codeRoot?: string; panelOpen: boolean; terminal: string | null; settings: boolean; shortcuts: boolean; search: boolean }
 const KEY = 'itsvibes.ui'
 const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, sideMode: 'sesi', panelOpen: false, terminal: null, settings: false, shortcuts: false, search: false }
 
@@ -63,6 +63,9 @@ const PATHS: Record<string, string[]> = {
   shield: ['M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'],
   folder: ['M3 6h6l2 2h10v11H3z'],
   terminal: ['M4 5h16v14H4z', 'M7 10l3 2-3 2', 'M12 15h5'],
+  chat: ['M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'],
+  code: ['M8.5 7L3.5 12l5 5', 'M15.5 7l5 5-5 5', 'M13.5 5l-3 14'],
+  key: ['M14.5 14a5 5 0 1 0-4.6-3.1L3 17.8V21h3.2v-2h2v-2h2l1.6-1.6a5 5 0 0 0 2.7.6z', 'M16.5 8.5h.01'],
   pencil: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
   file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
   globe: ['M3 12h18', 'M12 3c3 3.2 3 14.8 0 18', 'M12 3c-3 3.2-3 14.8 0 18', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'],
