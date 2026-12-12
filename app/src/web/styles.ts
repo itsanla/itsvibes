@@ -78,7 +78,7 @@ input, textarea { font: inherit; color: inherit; }
 .iv-tabs5 .iv-tab-badge { position: absolute; top: 2px; right: 4px; min-width: 15px; height: 15px; font-size: 10px; padding: 0 4px; }
 .iv-term-ico { flex: none; width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--panel2); color: var(--accent); }
 .iv-item:hover .iv-item-rename + .iv-item-rename { display: inline-flex; }
-.iv-term-full { flex: 1; height: auto; min-height: 0; border-top: 0; }
+.iv-term.iv-term-full { flex: 1; height: auto; min-height: 0; border-top: 0; }
 .iv-tab-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ok); color: #0d1f12; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .iv-tab-badge.run { background: var(--accent); color: #1a1a1a; } .iv-tab-badge.warn { background: var(--warn); color: #1a1a1a; }
 .iv-folder-bar { display: flex; align-items: center; gap: 2px; margin: 0 12px 4px; }
