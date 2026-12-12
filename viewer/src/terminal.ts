@@ -42,6 +42,7 @@ let ctrl = false
 let ctrlBtn: HTMLButtonElement | null = null
 let stopped = false
 let retries = 0
+let replaying = false
 
 const send = (o: object) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(o))
 
@@ -57,8 +58,18 @@ function connect() {
     term.reset() // server memutar ulang isi layar terakhir
   }
   sock.onmessage = e => {
-    const m = JSON.parse(String(e.data)) as { t: string; d?: string; code?: number; message?: string }
-    if (m.t === 'out' && m.d !== undefined) term.write(m.d)
+    const m = JSON.parse(String(e.data)) as { t: string; d?: string; cols?: number; rows?: number; code?: number; message?: string }
+    if (m.t === 'out' && m.d !== undefined && m.cols && m.rows) {
+      // putar ulang di ukuran asal isinya, lalu sesuaikan: xterm menurunkan baris dari scrollback seperti terminal yang diperbesar
+      replaying = true
+      term.resize(m.cols, m.rows)
+      term.write(m.d, () => {
+        replaying = false
+        fit.fit()
+        send({ t: 'size', cols: term.cols, rows: term.rows })
+        term.scrollToBottom()
+      })
+    } else if (m.t === 'out' && m.d !== undefined) term.write(m.d)
     else if (m.t === 'error') {
       stopped = true
       note(m.message ?? 'Terminal gagal dibuka')
@@ -84,7 +95,7 @@ term.onData(d => {
   }
   send({ t: 'in', d })
 })
-term.onResize(({ cols, rows }) => send({ t: 'size', cols, rows }))
+term.onResize(({ cols, rows }) => !replaying && send({ t: 'size', cols, rows }))
 // Ctrl+C menyalin kalau ada teks terpilih (selain itu tetap mengirim interupsi); Ctrl+Shift+C/V seperti terminal desktop
 term.attachCustomKeyEventHandler(e => {
   if (e.type !== 'keydown' || !e.ctrlKey || e.altKey || e.metaKey) return true
@@ -100,7 +111,7 @@ term.attachCustomKeyEventHandler(e => {
   return true
 })
 
-new ResizeObserver(() => fit.fit()).observe(box)
+new ResizeObserver(() => !replaying && fit.fit()).observe(box)
 window.addEventListener('focus', () => term.focus())
 document.addEventListener('visibilitychange', () => !document.hidden && term.focus())
 

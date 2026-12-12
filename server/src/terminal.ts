@@ -82,7 +82,9 @@ class Term {
     if (this.idle) clearTimeout(this.idle)
     this.idle = null
     this.clients.add(ws)
-    if (this.replay) ws.send(JSON.stringify({ t: 'out', d: this.replay }))
+    // ukuran saat isi itu ditulis ikut dikirim: viewer memutar ulang di ukuran itu lalu menyesuaikan ke ukurannya sendiri,
+    // supaya isi layar tetap menempel ke bawah (tanpa itu isinya tertahan di atas setelah jendela diperbesar)
+    if (this.replay) ws.send(JSON.stringify({ t: 'out', d: this.replay, cols: this.proc.cols, rows: this.proc.rows }))
     this.resize(cols, rows)
   }
 
