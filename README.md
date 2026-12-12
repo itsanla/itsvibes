@@ -51,12 +51,13 @@ journalctl --user -u itsvibes -f
 ```bash
 cd app && npm install
 npm run typecheck && npm run lint
-../deploy/build-apk.sh    # APK rilis arm64-v8a ke ~/.itsvibes/state/apk/
 ```
 
-APK bisa diunduh di HP dari https://itsvibes.anla.my.id/download. Keystore rilis ada di
-`~/.itsvibes/config/release.keystore` (sandi di `signing.env`); update aplikasi harus ditandatangani keystore yang sama,
-jadi jangan sampai hilang.
+APK dibangun GitHub Actions (`.github/workflows/apk.yml`), bukan di Bima: naikkan `version`/`versionCode` di
+`app/app.json`, lalu push tag `v<versi>` (atau jalankan workflow APK manual). APK jadi aset di
+https://github.com/itsanla/itsvibes/releases. Keystore rilis ada di `~/.itsvibes/config/release.keystore` (sandi di
+`signing.env`) dan salinannya di secret repo `ITSVIBES_KEYSTORE_B64`, `ITSVIBES_KEYSTORE_PASSWORD`, `ITSVIBES_KEY_ALIAS`;
+update aplikasi harus ditandatangani keystore yang sama, jadi jangan sampai hilang.
 
 ## Versi web (desktop)
 

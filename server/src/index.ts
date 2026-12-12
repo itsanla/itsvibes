@@ -11,7 +11,7 @@ import { GatewayError, gatewayCredentials, gatewaySources, importCredentials, st
 import { startGrokProxy } from './grokproxy.ts'
 import { startXaiKeepalive } from './xai.ts'
 import { BrowserHost, type Viewer } from './browser.ts'
-import { APK_DIR, BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, UPLOADS_DIR, VERSION, WEB_DIR } from './config.ts'
+import { BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, UPLOADS_DIR, VERSION, WEB_DIR } from './config.ts'
 import { Hub } from './runner.ts'
 import { OFFICE, officePdf } from './preview.ts'
 import { foldersApi } from './folders.ts'
@@ -305,7 +305,6 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, 200, { token, version: VERSION })
     }
-    if (url.pathname === '/download' || url.pathname.startsWith('/download/')) return download(url, res)
     // jalur balik login Google (tanpa token itsvibes; dijaga state + PKCE), lalu kembali ke halaman Cred
     if (url.pathname === CALLBACK_PATH) {
       res.writeHead(302, { location: await googleCallback(url.searchParams), 'cache-control': 'no-store' })
@@ -510,26 +509,6 @@ function serveWeb(req: http.IncomingMessage, url: URL, res: http.ServerResponse)
   if (req.method === 'HEAD') res.end()
   else fs.createReadStream(file).pipe(res)
   return true
-}
-
-// APK tidak berisi rahasia (token didapat saat pairing), jadi boleh diunduh tanpa login
-function download(url: URL, res: http.ServerResponse) {
-  const files = fs.existsSync(APK_DIR) ? fs.readdirSync(APK_DIR).filter(f => f.endsWith('.apk')).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })) : [] // 1.10.0 di atas 1.9.0
-  const name = decodeURIComponent(url.pathname.slice('/download/'.length))
-  if (name) {
-    if (!files.includes(name)) return json(res, 404, { error: 'Tidak ada' })
-    const file = path.join(APK_DIR, name)
-    res.writeHead(200, {
-      'content-type': 'application/vnd.android.package-archive',
-      'content-length': fs.statSync(file).size,
-      'content-disposition': `attachment; filename="${name}"`,
-    })
-    return fs.createReadStream(file).pipe(res)
-  }
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-  res.end(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>itsvibes</title>
-<body style="font-family:system-ui;margin:24px;background:#0f1115;color:#e8e8e8"><h2>itsvibes</h2>
-${files.map(f => `<p><a style="color:#8ab4ff;font-size:18px" href="/download/${encodeURIComponent(f)}">${f}</a></p>`).join('') || '<p>Belum ada APK.</p>'}`)
 }
 
 // pesan berisi foto dari HP bisa beberapa MB

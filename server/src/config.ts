@@ -17,7 +17,6 @@ export const LIVE_DIR = path.join(home, '.claude/sessions')
 // unggahan dari HP dan cache (pratinjau Office, Chromium) ikut ITSVIBES_HOME
 export const UPLOADS_DIR = path.join(ITSVIBES_HOME, 'uploads')
 export const CACHE_DIR = path.join(ITSVIBES_HOME, 'cache')
-export const APK_DIR = path.join(STATE_DIR, 'apk')
 // Sumber Grok: Claude Code tetap yang menjalankan agen, tetapi bicara ke proxy penerjemah lokal (grokproxy.ts) yang meneruskan ke xAI
 export const GROK_PROXY_PORT = Number(process.env.ITSVIBES_GROK_PROXY_PORT ?? 6713)
 // rahasia per proses server: hanya proses claude anak itsvibes yang boleh memakai proxy
