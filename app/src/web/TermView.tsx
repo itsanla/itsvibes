@@ -26,6 +26,7 @@ export default function TermView() {
   }
   if (!t) return <div className="iv-center">Memuat…</div>
   return (
+    <div className="iv-col">
     <section className="iv-term iv-term-full" aria-label={`Terminal ${t.name}`}>
       <div className="iv-term-head">
         <I n="terminal" s={15} />
@@ -36,6 +37,7 @@ export default function TermView() {
       </div>
       <TermFrame key={t.id} id={t.id} cwd={t.cwd} title={`Terminal ${t.name}`} />
     </section>
+    </div>
   )
 }
 
