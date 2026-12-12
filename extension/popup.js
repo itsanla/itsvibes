@@ -111,6 +111,7 @@ async function saveVault(password, data) {
 
 // ---------- tampilan ----------
 let items = []
+let used = {} // nama akun -> waktu terakhir kodenya disalin; dipakai untuk urutan daftar
 let timer = 0
 
 function show(view) {
@@ -142,8 +143,12 @@ function ago(ts) {
   return h < 24 ? `${h} jam lalu` : new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-function enter(data) {
-  items = data.items.map(it => ({ ...it, p: parseSeed(it.seed) })).sort((a, b) => a.name.localeCompare(b.name))
+// yang terakhir disalin di atas, sisanya urut nama
+const byUse = (a, b) => (used[b.name] ?? 0) - (used[a.name] ?? 0) || a.name.localeCompare(b.name)
+
+async function enter(data) {
+  used = (await chrome.storage.local.get('used')).used ?? {}
+  items = data.items.map(it => ({ ...it, p: parseSeed(it.seed) })).sort(byUse)
   $('synced').textContent = `Sinkron ${ago(data.synced)}`
   $('resync').hidden = true
   render()
@@ -206,6 +211,9 @@ async function tick() {
 async function copy(it, li) {
   if (!it.code) return
   await navigator.clipboard.writeText(it.code)
+  used[it.name] = Date.now()
+  await chrome.storage.local.set({ used })
+  items.sort(byUse) // urutan baru dipakai saat popup dibuka lagi atau pencarian berubah, supaya baris tidak loncat di bawah kursor
   li.classList.add('copied')
   say(`Kode ${it.name} disalin`, true)
   setTimeout(() => li.classList.remove('copied'), 1200)
@@ -221,7 +229,7 @@ $('setup').addEventListener('submit', e => {
     const data = { token, items: await fetchSeeds(token, password), synced: Date.now() }
     await saveVault(password, data)
     f.reset()
-    enter(data)
+    await enter(data)
   })
 })
 
@@ -233,7 +241,7 @@ $('unlock').addEventListener('submit', e => {
     const data = await open(f.password.value, vault)
     await chrome.storage.session.set({ data })
     f.reset()
-    enter(data)
+    await enter(data)
   })
 })
 
@@ -246,7 +254,7 @@ $('resync').addEventListener('submit', e => {
     const data = { ...old, items: await fetchSeeds(old.token, password), synced: Date.now() }
     await saveVault(password, data)
     f.reset()
-    enter(data)
+    await enter(data)
     say(`Sinkron selesai, ${data.items.length} akun`, true)
   })
 })
