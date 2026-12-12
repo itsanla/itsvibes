@@ -1,7 +1,8 @@
 @import '@xterm/xterm/css/xterm.css';
 html, body { margin: 0; height: 100%; background: #1a1a1a; overflow: hidden; }
 body { display: flex; flex-direction: column; font: 13px system-ui, sans-serif; color: #ececec; }
-#term { flex: 1; min-height: 0; padding: 6px 0 0 8px; box-sizing: border-box; }
+/* jarak pakai margin, bukan padding: FitAddon menghitung baris dari tinggi #term termasuk padding, baris terakhir jadi terpotong */
+#term { flex: 1; min-height: 0; margin: 6px 0 8px 8px; }
 .xterm .xterm-viewport { background-color: #1a1a1a !important; }
 #msg { position: fixed; left: 8px; right: 8px; top: 8px; padding: 6px 10px; border-radius: 6px; background: #3b1d1d; color: #fca5a5; z-index: 5; }
 #msg[hidden] { display: none; }
