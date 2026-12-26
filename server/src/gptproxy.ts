@@ -18,7 +18,11 @@ const imageUrl = (b: Json) => (b.source?.type === 'base64' ? `data:${b.source.me
 
 // ---------- permintaan: Anthropic -> Responses ----------
 
-export function toResponses(body: Json, model: string, images = false): Json {
+// id sesi Claude Code: metadata.user_id dulu "user_..._session_<uuid>", sekarang JSON berisi "session_id":"<uuid>"
+export const sessionOf = (body: Json, header?: unknown): string | undefined =>
+  /^[0-9a-f-]{36}$/.exec(String(header ?? ''))?.[0] ?? /session_(?:id"\s*:\s*")?([0-9a-f-]{36})/.exec(String(body.metadata?.user_id ?? ''))?.[1]
+
+export function toResponses(body: Json, model: string, images = false, sessionKey = sessionOf(body)): Json {
   const input: Json[] = []
   const system = typeof body.system === 'string' ? body.system : Array.isArray(body.system) ? body.system.map((b: Json) => String(b.text ?? '')).join('\n\n') : ''
   if (system) input.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: system }] })
@@ -61,7 +65,6 @@ export function toResponses(body: Json, model: string, images = false): Json {
   const choice = body.tool_choice?.type
   // Claude Code tidak punya tool gambar, jadi tool bawaan OpenAI ditawarkan di sini; permintaan kecil tanpa tool (judul, ringkasan) tidak perlu
   if (images && tools.length && (!choice || choice === 'auto')) tools.push({ type: 'image_generation', output_format: 'png' })
-  const sessionKey = /session_([0-9a-f-]{36})/.exec(String(body.metadata?.user_id ?? ''))?.[1]
   return {
     model,
     input,
@@ -253,10 +256,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const model = modelFor(account, String(body.model))
     if (!model) return fail(res, 503, 'Daftar model akun GPT ini belum terbaca. Coba lagi sebentar.')
     const imageKey = `${account}/${model}`
-    const request = toResponses(body, model, !noImages.has(imageKey))
-    let payload = JSON.stringify(request)
+    const session = sessionOf(body, req.headers['x-claude-code-session-id'])
+    let payload = JSON.stringify(toResponses(body, model, !noImages.has(imageKey), session))
     // harus tetap sepanjang sesi: backend memilih cache dari sini, jadi id acak membuat seluruh percakapan ditagih penuh di tiap panggilan
-    const cacheSession = String(request.prompt_cache_key ?? crypto.randomUUID())
+    const cacheSession = session ?? crypto.randomUUID()
     const ctl = new AbortController()
     res.on('close', () => ctl.abort())
     const send = async (force: boolean) =>
@@ -272,7 +275,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     let message = up.ok ? '' : upstreamMessage(await up.text().catch(() => ''), up.status)
     if (up.status === 400 && /image_generation/.test(message) && !noImages.has(imageKey)) {
       noImages.add(imageKey)
-      payload = JSON.stringify(toResponses(body, model))
+      payload = JSON.stringify(toResponses(body, model, false, session))
       up = await send(false)
       message = up.ok ? '' : upstreamMessage(await up.text().catch(() => ''), up.status)
     }
