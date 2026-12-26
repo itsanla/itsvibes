@@ -1,4 +1,5 @@
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 
 // ---------- keadaan antarmuka desktop (disimpan di localStorage) ----------
 
@@ -158,6 +159,48 @@ export function Popover({ trigger, children, dir = 'up', right = false }: {
       {open ? <div className={`iv-pop ${dir}${right ? ' right' : ''}`} style={box}>{children(close)}</div> : null}
     </div>
   )
+}
+
+// menu klik kanan di posisi kursor, isinya sama dengan menu titik tiga di baris itu
+export interface CtxAt { x: number; y: number; items: (close: () => void) => ReactNode }
+export function ContextMenu({ at, onClose }: { at: CtxAt; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useOutside(ref, onClose, true)
+  // digeser ke dalam layar kalau kursornya dekat tepi kanan atau bawah
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.left = `${Math.max(8, Math.min(at.x, window.innerWidth - el.offsetWidth - 8))}px`
+    el.style.top = `${Math.max(8, Math.min(at.y, window.innerHeight - el.offsetHeight - 8))}px`
+  }, [at])
+  useEffect(() => {
+    const onScroll = (e: Event) => {
+      if (!(e.target instanceof Node) || !ref.current?.contains(e.target)) onClose()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onClose)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onClose)
+    }
+  }, [onClose])
+  return createPortal(
+    <div ref={ref} className="iv-pop iv-ctx" style={{ position: 'fixed', left: at.x, top: at.y }} onContextMenu={e => e.preventDefault()}>{at.items(onClose)}</div>,
+    document.body,
+  )
+}
+
+// ctx(items) dipasang di onContextMenu sebuah baris; menu ditaruh sekali di akhir komponen
+export function useContextMenu() {
+  const [at, setAt] = useState<CtxAt | null>(null)
+  const close = useCallback(() => setAt(null), [])
+  const ctx = (items: CtxAt['items']) => (e: { preventDefault: () => void; stopPropagation: () => void; clientX: number; clientY: number; target: EventTarget | null }) => {
+    if (e.target instanceof HTMLInputElement) return // kolom ketik tetap memakai menu bawaan (tempel, salin)
+    e.preventDefault()
+    e.stopPropagation()
+    setAt({ x: e.clientX, y: e.clientY, items })
+  }
+  return { ctx, menu: at ? <ContextMenu at={at} onClose={close} /> : null }
 }
 
 export function Dialog({ title, onClose, children, width }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {

@@ -3,7 +3,7 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { FolderShortcut, TreeEntry, TreeListing, TreeSearch } from '../../../shared/protocol'
+import type { FolderShortcut, TreeEntry, TreeListing } from '../../../shared/protocol'
 import { FileSheet } from '../components/FileViewer'
 import { errText } from '../components/FolderPanel'
 import GitMark from '../components/GitMark'
@@ -14,6 +14,7 @@ import { useClient } from '../lib/client'
 import { drawer } from '../lib/drawer'
 import { shortPath } from '../lib/format'
 import { type Sort, type View as ViewMode, histGo, histLen, openFolder, pushHist, sessionHere, setSide, useHistPos, useSide } from '../lib/side'
+import { searchNote, useFolderSearch } from '../lib/useFolderSearch'
 import { C } from '../lib/theme'
 
 // Penjelajah berkas (Drive) di HP, pasangan FolderView versi web: header dengan riwayat, breadcrumb, pencarian, dan menu
@@ -62,11 +63,6 @@ export default function FolderScreen() {
   const [shortcuts, setShortcuts] = useState<FolderShortcut[]>([])
   const [res, setRes] = useState<{ path: string; data?: TreeListing; err?: string }>()
   const [preview, setPreview] = useState<string | null>(null)
-  const [q, setQ] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searching, setSearching] = useState(false)
-  const [found, setFound] = useState<TreeSearch | null>(null)
-  const [searchErr, setSearchErr] = useState('')
   const [viewMenu, setViewMenu] = useState(false)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [term, setTerm] = useState<string | null>(null)
@@ -107,36 +103,7 @@ export default function FolderScreen() {
     }
   }, [c, path, prefs.all, tick])
 
-  // pencarian: 300 ms setelah berhenti mengetik, hasil dari server (folder ini dan anak-anaknya)
-  useEffect(() => {
-    const t = q.trim()
-    if (!path || t.length < 2) {
-      setFound(null) // eslint-disable-line react-hooks/set-state-in-effect
-      setSearchErr('')
-      return
-    }
-    setSearching(true)
-    const id = setTimeout(() => {
-      c.searchTree(path, t, prefs.all).then(
-        r => {
-          setFound(r)
-          setSearchErr('')
-          setSearching(false)
-        },
-        e => {
-          setFound(null)
-          setSearchErr(errText(e))
-          setSearching(false)
-        },
-      )
-    }, 300)
-    return () => clearTimeout(id)
-  }, [c, path, q, prefs.all])
-
-  const closeSearch = () => {
-    setQ('')
-    setSearchOpen(false)
-  }
+  const search = useFolderSearch(path, prefs.all, tick)
   const copy = (p: string, msg = 'Path disalin') => {
     void Clipboard.setStringAsync(p)
     c.showToast(msg)
@@ -148,7 +115,7 @@ export default function FolderScreen() {
   const cur = res && res.path === path ? res : undefined
   const d = cur?.data
   const entries = d ? sortEntries(d.entries, prefs.sort) : []
-  const inSearch = q.trim().length >= 2
+  const inSearch = search.active
   const open = (e: TreeEntry) => {
     const p = join(path!, e.name)
     if (e.dir) openFolder(p)
@@ -160,13 +127,9 @@ export default function FolderScreen() {
       {!path ? <Text style={s.note}>Pilih pintasan folder di sidebar untuk melihat isinya.</Text> : null}
       {path && !cur && !inSearch ? <View style={s.noteRow}><ActivityIndicator size="small" color={C.dim} /><Text style={s.note}>Memuat…</Text></View> : null}
       {cur?.err && !inSearch ? <Text style={[s.note, { color: C.err }]}>{cur.err}</Text> : null}
-      {inSearch && searchErr ? <Text style={[s.note, { color: C.err }]}>{searchErr}</Text> : null}
-      {inSearch && searching ? <View style={s.noteRow}><ActivityIndicator size="small" color={C.dim} /><Text style={s.note}>Mencari…</Text></View> : null}
-      {inSearch && found && !searching ? (
-        <Text style={s.note}>
-          {found.entries.length ? `${found.entries.length} berkas cocok dengan "${found.q}"${found.truncated ? `, ${found.truncated} lagi tidak ditampilkan` : ''}` : `Tidak ada berkas yang cocok dengan "${found.q}"`}
-        </Text>
-      ) : null}
+      {inSearch && search.err ? <Text style={[s.note, { color: C.err }]}>{search.err}</Text> : null}
+      {search.searching ? <View style={s.noteRow}><ActivityIndicator size="small" color={C.dim} /><Text style={s.note}>Mencari…</Text></View> : null}
+      {search.found ? <Text style={s.note}>{searchNote(search.found)}</Text> : null}
     </>
   )
   const footer = d && !inSearch ? (
@@ -185,20 +148,20 @@ export default function FolderScreen() {
         <Pressable onPress={() => drawer.open()} hitSlop={10} style={s.hbtn} accessibilityLabel="Buka sidebar"><Icon name="menu" size={24} /></Pressable>
         <Pressable onPress={() => histGo(-1)} disabled={pos <= 0} hitSlop={6} style={[s.hbtn, pos <= 0 && s.off]} accessibilityLabel="Mundur"><Icon name="back" size={21} /></Pressable>
         <Pressable onPress={() => histGo(1)} disabled={pos >= histLen() - 1} hitSlop={6} style={[s.hbtn, pos >= histLen() - 1 && s.off]} accessibilityLabel="Maju"><Icon name="forward" size={21} /></Pressable>
-        {searchOpen ? (
+        {search.open ? (
           <View style={s.search}>
             <TextInput
               style={s.searchInput}
               autoFocus
-              value={q}
-              onChangeText={setQ}
-              placeholder="Cari folder ini"
+              value={search.q}
+              onChangeText={search.setQ}
+              placeholder="Cari berkas atau folder"
               placeholderTextColor={C.faint}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
             />
-            {searching ? <ActivityIndicator size="small" color={C.dim} /> : q ? <Pressable hitSlop={8} onPress={() => setQ('')} accessibilityLabel="Bersihkan pencarian"><Icon name="close" size={16} color={C.dim} /></Pressable> : null}
+            {search.searching ? <ActivityIndicator size="small" color={C.dim} /> : search.q ? <Pressable hitSlop={8} onPress={() => search.setQ('')} accessibilityLabel="Bersihkan pencarian"><Icon name="close" size={16} color={C.dim} /></Pressable> : null}
           </View>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={s.crumbs}>
@@ -213,8 +176,8 @@ export default function FolderScreen() {
             )) : <Text style={s.crumbCur}>Folder</Text>}
           </ScrollView>
         )}
-        <Pressable onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))} hitSlop={6} style={s.hbtn} accessibilityLabel="Cari berkas di folder ini">
-          <Icon name={searchOpen ? 'close' : 'search'} size={21} color={searchOpen ? C.accent : C.text} />
+        <Pressable onPress={() => (search.open ? search.close() : search.show())} hitSlop={6} style={s.hbtn} accessibilityLabel="Cari berkas di folder ini">
+          <Icon name={search.open ? 'close' : 'search'} size={21} color={search.open ? C.accent : C.text} />
         </Pressable>
         <Pressable onPress={() => setViewMenu(true)} hitSlop={6} style={s.hbtn} accessibilityLabel="Lainnya"><Icon name="dots" size={21} /></Pressable>
       </View>
@@ -222,19 +185,19 @@ export default function FolderScreen() {
       {inSearch ? (
         <FlatList
           key="search"
-          data={found && !searching ? found.entries : []}
+          data={search.found?.entries ?? []}
           keyExtractor={e => e.path}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={notes}
           contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
           renderItem={({ item: e }) => (
-            <Pressable style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={() => setPreview(e.path)} onLongPress={() => setMenu({ path: e.path, dir: false })}>
-              <Icon name="file" size={20} color={C.dim} />
+            <Pressable style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={() => (e.dir ? openFolder(e.path) : setPreview(e.path))} onLongPress={() => setMenu({ path: e.path, dir: !!e.dir })}>
+              <Icon name={e.dir ? 'folder' : 'file'} size={20} color={e.dir ? C.accent : C.dim} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={s.name} numberOfLines={1}>{e.name}</Text>
                 <Text style={s.sub} numberOfLines={1}>{shortPath(e.path.slice(0, e.path.length - e.name.length - 1))}</Text>
               </View>
-              <Pressable hitSlop={10} onPress={() => setMenu({ path: e.path, dir: false })} accessibilityLabel="Lainnya"><Icon name="dots" size={18} color={C.dim} /></Pressable>
+              <Pressable hitSlop={10} onPress={() => setMenu({ path: e.path, dir: !!e.dir })} accessibilityLabel="Lainnya"><Icon name="dots" size={18} color={C.dim} /></Pressable>
             </Pressable>
           )}
         />

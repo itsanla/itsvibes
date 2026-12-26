@@ -100,7 +100,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               </div>
             ) : null}
             <div style={{ flex: 1, display: 'flex', minHeight: 0, minWidth: 0 }}>{children}</div>
-            {ui.terminal !== null && c.terminalEnabled && c.paired ? <TerminalDrawer cwd={ui.terminal} /> : null}
+            {ui.terminal !== null && c.terminalEnabled && c.paired ? <TerminalDrawer key={ui.terminal} cwd={ui.terminal} /> : null}
           </main>
         </div>
       )}

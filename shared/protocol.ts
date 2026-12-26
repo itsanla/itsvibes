@@ -62,8 +62,9 @@ export interface DriveFolder { id: string; name: string }
 // count: jumlah isi folder, tidak ada kalau folder induknya terlalu besar untuk dihitung
 export interface TreeEntry { name: string; dir: boolean; link?: boolean; count?: number; git?: string; hidden?: boolean; mtime?: number; size?: number }
 export interface TreeListing { path: string; repo?: string; entries: TreeEntry[]; hidden: number; truncated: number } // hidden: jumlah yang tidak dikirim
-export interface TreeSearchHit { name: string; path: string }
-export interface TreeSearch { path: string; q: string; entries: TreeSearchHit[]; truncated: number }
+export interface TreeSearchHit { name: string; path: string; dir?: boolean }
+// partial: waktu habis sebelum semua subfolder ditelusuri, hasilnya belum tentu lengkap
+export interface TreeSearch { path: string; q: string; entries: TreeSearchHit[]; truncated: number; partial?: boolean }
 
 export type ChatItem =
   | { k: 'user'; id: string; ts: string; text: string; images?: number }

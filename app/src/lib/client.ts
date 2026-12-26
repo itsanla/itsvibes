@@ -480,7 +480,7 @@ class Client {
   }
   // pencarian berkas di dalam folder beserta anak-anaknya
   searchTree(path: string, q: string, all: boolean) {
-    return this.api<TreeSearch>(`/api/tree/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}${all ? '&all=1' : ''}`)
+    return this.api<TreeSearch>(`/api/tree/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}&dirs=1${all ? '&all=1' : ''}`)
   }
   // fresh: tombol muat ulang, status git dibaca ulang
   tree(path: string, all: boolean, fresh = false) {

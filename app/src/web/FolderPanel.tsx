@@ -5,7 +5,7 @@ import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
 import { RowMenu, errText, openFolder, sessionHere } from './FolderParts'
 import { openCode } from './project'
-import { I, copyText } from './ui'
+import { I, copyText, useContextMenu } from './ui'
 
 // Mode Folder di sidebar: hanya daftar pintasan folder (tersimpan di Bima, sama di semua perangkat).
 // Isi folder dan berkasnya tampil di area utama (FolderView), seperti drive. Pintasan berformat kode membuka mode Kode (CodePanel dan CodeView).
@@ -24,6 +24,7 @@ export default function FolderPanel() {
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const cancelled = useRef(false)
+  const { ctx, menu } = useContextMenu()
   const [drag, setDrag] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
 
@@ -96,6 +97,25 @@ export default function FolderPanel() {
 
   const openShortcut = (s: FolderShortcut) => (s.code ? openCode(s.path) : openFolder(s.path))
 
+  // satu menu untuk titik tiga dan klik kanan
+  const shortcutMenu = (s: FolderShortcut, i: number) => (close: () => void) => (
+    <>
+      <button className="iv-pop-item" onClick={() => { sessionHere(s.path); close() }}><span><span className="n">Buka sesi di sini</span><small>{shortPath(s.path)}</small></span></button>
+      <button className="iv-pop-item" onClick={() => { setDraft(s.label); setEditing(s.id); close() }}><span className="n">Ubah nama</span></button>
+      <button className="iv-pop-item" onClick={() => { close(); c.formatFolder(s.id, !s.code).then(setList, fail) }}>
+        <span><span className="n">{s.code ? 'Ubah ke format folder' : 'Ubah ke format kode'}</span><small>{s.code ? 'Dibuka sebagai isi folder biasa' : 'Dibuka dengan pohon berkas dan editor'}</small></span>
+      </button>
+      {i > 0 ? <button className="iv-pop-item" onClick={() => { move(s.id, -1); close() }}><span className="n">Pindah ke atas</span></button> : null}
+      {i < (list?.length ?? 0) - 1 ? <button className="iv-pop-item" onClick={() => { move(s.id, 1); close() }}><span className="n">Pindah ke bawah</span></button> : null}
+      <button className="iv-pop-item" onClick={() => { copyText(s.path); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
+      <hr />
+      <button className="iv-pop-item" style={{ color: 'var(--err)' }} onClick={() => {
+        close()
+        c.removeFolder(s.id).then(l => { setList(l); c.showToast('Pintasan dihapus, folder di Bima tidak tersentuh') }, fail)
+      }}><span><span className="n">Hapus pintasan</span><small>Hanya dari daftar ini</small></span></button>
+    </>
+  )
+
   if (missing) {
     return (
       <div className="iv-list">
@@ -162,6 +182,7 @@ export default function FolderPanel() {
                 setOver(null)
               }}
               onClick={() => openShortcut(s)}
+              onContextMenu={ctx(shortcutMenu(s, i))}
               onDoubleClick={() => {
                 setDraft(s.label)
                 setEditing(s.id)
@@ -203,30 +224,13 @@ export default function FolderPanel() {
                 )}
               </span>
               {editing === s.id ? null : (
-                <RowMenu>
-                  {close => (
-                    <>
-                      <button className="iv-pop-item" onClick={() => { sessionHere(s.path); close() }}><span><span className="n">Buka sesi di sini</span><small>{shortPath(s.path)}</small></span></button>
-                      <button className="iv-pop-item" onClick={() => { setDraft(s.label); setEditing(s.id); close() }}><span className="n">Ubah nama</span></button>
-                      <button className="iv-pop-item" onClick={() => { close(); c.formatFolder(s.id, !s.code).then(setList, fail) }}>
-                        <span><span className="n">{s.code ? 'Ubah ke format folder' : 'Ubah ke format kode'}</span><small>{s.code ? 'Dibuka sebagai isi folder biasa' : 'Dibuka dengan pohon berkas dan editor'}</small></span>
-                      </button>
-                      {i > 0 ? <button className="iv-pop-item" onClick={() => { move(s.id, -1); close() }}><span className="n">Pindah ke atas</span></button> : null}
-                      {i < list.length - 1 ? <button className="iv-pop-item" onClick={() => { move(s.id, 1); close() }}><span className="n">Pindah ke bawah</span></button> : null}
-                      <button className="iv-pop-item" onClick={() => { copyText(s.path); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
-                      <hr />
-                      <button className="iv-pop-item" style={{ color: 'var(--err)' }} onClick={() => {
-                        close()
-                        c.removeFolder(s.id).then(l => { setList(l); c.showToast('Pintasan dihapus, folder di Bima tidak tersentuh') }, fail)
-                      }}><span><span className="n">Hapus pintasan</span><small>Hanya dari daftar ini</small></span></button>
-                    </>
-                  )}
-                </RowMenu>
+                <RowMenu>{shortcutMenu(s, i)}</RowMenu>
               )}
             </div>
           </div>
         ))}
       </div>
+      {menu}
     </>
   )
 }

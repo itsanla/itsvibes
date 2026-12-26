@@ -128,6 +128,7 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-fv-head { gap: 6px; }
 .iv-fv-bar { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 34px; padding: 0 6px 0 12px; border: 1px solid transparent; border-radius: 10px; background: var(--panel2); }
 .iv-fv-bar .iv-fv-crumbs { flex: 1; }
+.iv-fv-bar.path { cursor: text; }
 .iv-fv-bar.search:focus-within { border-color: #4a6fa5; }
 .iv-fv-bar input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font-size: 14px; }
 .iv-field { padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; outline: 0; color: var(--text); font-size: 13.5px; }
@@ -342,6 +343,7 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-pop-wrap { position: relative; display: inline-flex; }
 .iv-pop { position: absolute; z-index: 30; min-width: 300px; max-width: 380px; background: var(--card); border: 1px solid #3d3d3d; border-radius: 14px; padding: 6px; box-shadow: 0 14px 44px #000a; max-height: 70vh; overflow-y: auto; }
 .iv-pop.up { bottom: calc(100% + 8px); left: 0; } .iv-pop.down { top: calc(100% + 8px); left: 0; } .iv-pop.down.right { left: auto; right: 0; }
+.iv-ctx { min-width: 230px; }
 .iv-pop-title { padding: 8px 10px 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--faint); }
 .iv-pop-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 9px; }
 .iv-pop-item:hover { background: var(--hover); }

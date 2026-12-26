@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TreeListing } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
-import { GitMark, errText, join } from './FolderParts'
+import { GitMark, errText, join, openFolder, sessionHere } from './FolderParts'
 import { codeUrl, leaveCode } from './project'
-import { I, useUI } from './ui'
+import { I, copyText, setUI, useContextMenu, useUI } from './ui'
 
 // Mode Kode di sidebar: hanya pohon berkas project, seperti panel Explorer di VS Code. Isi berkas tampil di area utama (CodeView).
 // Satu folder dimuat saat dibuka; berkas yang dipilih ada di ?file=.
@@ -74,6 +74,21 @@ export default function CodePanel() {
     setOpen(next)
   }
 
+  const { ctx, menu } = useContextMenu()
+  const entryMenu = (p: string, dir: boolean) => (close: () => void) => (
+    <>
+      <button className="iv-pop-item" onClick={() => { close(); if (dir) toggle(p); else router.push(codeUrl(root!, p)) }}><span><span className="n">{dir ? (open.has(p) ? 'Tutup folder' : 'Buka folder') : 'Buka'}</span><small>{shortPath(p)}</small></span></button>
+      {dir ? (
+        <>
+          <button className="iv-pop-item" onClick={() => { close(); setUI({ sideMode: 'folder' }); openFolder(p) }}><span className="n">Lihat di Folder</span></button>
+          <button className="iv-pop-item" onClick={() => { close(); sessionHere(p) }}><span className="n">Buka sesi di sini</span></button>
+          {c.terminalEnabled ? <button className="iv-pop-item" onClick={() => { close(); setUI({ terminal: p }) }}><span className="n">Buka terminal di sini</span></button> : null}
+        </>
+      ) : null}
+      <button className="iv-pop-item" onClick={() => { copyText(p); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
+    </>
+  )
+
   const rows = (dir: string, depth: number): React.ReactNode => {
     const n = nodes[dir]
     if (n === undefined) return <div className="iv-tree-note" style={{ paddingLeft: 12 + depth * 14 }}><span className="iv-spin" /> Memuat…</div>
@@ -92,6 +107,7 @@ export default function CodePanel() {
                 className={`iv-tree-row iv-code-row${e.hidden ? ' dim' : ''}${!e.dir && file === p ? ' active' : ''}`}
                 style={{ paddingLeft: 6 + depth * 14 }}
                 title={p}
+                onContextMenu={ctx(entryMenu(p, e.dir))}
                 onClick={() => (e.dir ? toggle(p) : router.push(codeUrl(root!, p)))}
                 onKeyDown={k => {
                   if (k.target === k.currentTarget && (k.key === 'Enter' || k.key === ' ')) {
@@ -132,6 +148,7 @@ export default function CodePanel() {
         <button className="iv-icon-btn" onClick={() => setTick(t => t + 1)} title="Muat ulang pohon berkas"><I n="refresh" s={16} /></button>
       </div>
       <div className="iv-list iv-tree">{rows(root, 0)}</div>
+      {menu}
     </>
   )
 }

@@ -1,13 +1,15 @@
 import { useLocalSearchParams } from 'expo-router'
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { FolderShortcut, TreeEntry, TreeListing, TreeSearch } from '../../../shared/protocol'
+import type { FolderShortcut, TreeEntry, TreeListing } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
+import { searchNote, useFolderSearch } from '../lib/useFolderSearch'
 import { FilePreview } from './FileLinks'
 import { GitMark, RowMenu, errText, histGo, histLen, join, openFolder, pushHist, sessionHere, useHistPos } from './FolderParts'
+import { openCode } from './project'
 import { TerminalButton } from './Terminal'
-import { I, Popover, copyText, setUI, useUI } from './ui'
+import { I, Popover, copyText, setUI, useContextMenu, useUI } from './ui'
 
 // Penjelajah berkas di area utama (menggantikan tampilan chat), seperti drive: header dengan riwayat,
 // breadcrumb, pencarian, dan menu penampilan; di bawahnya isi satu folder atau hasil pencarian.
@@ -61,11 +63,7 @@ export default function FolderView() {
   const [shortcuts, setShortcuts] = useState<FolderShortcut[]>([])
   const [res, setRes] = useState<{ key: string; path: string; data?: TreeListing; err?: string }>()
   const [preview, setPreview] = useState<string | null>(null)
-  const [q, setQ] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searching, setSearching] = useState(false)
-  const [found, setFound] = useState<TreeSearch | null>(null)
-  const [searchErr, setSearchErr] = useState('')
+  const [typing, setTyping] = useState<string | null>(null) // path absolut yang sedang diketik di bilah lokasi
   // dimuat ulang karena tombol muat ulang (bukan karena baru dibuka): status git dibaca ulang
   const seen = useRef(tick)
   const pos = useHistPos()
@@ -93,47 +91,64 @@ export default function FolderView() {
     }
   }, [c, key, path, prefs.all, tick])
 
-  // pencarian: 300 ms setelah berhenti mengetik, hasil dari server (folder ini dan anak-anaknya)
-  useEffect(() => {
-    const t = q.trim()
-    if (!path || t.length < 2) {
-      setFound(null)
-      setSearchErr('')
-      return
-    }
-    setSearching(true)
-    const id = setTimeout(() => {
-      c.searchTree(path, t, prefs.all).then(
-        r => {
-          setFound(r)
-          setSearchErr('')
-          setSearching(false)
-        },
-        e => {
-          setFound(null)
-          setSearchErr(errText(e))
-          setSearching(false)
-        },
-      )
-    }, 300)
-    return () => clearTimeout(id)
-  }, [c, path, q, prefs.all])
+  const search = useFolderSearch(path, prefs.all, tick)
+  const { ctx, menu } = useContextMenu()
 
   const setPref = (patch: Partial<Prefs>) => {
     const next = { ...prefs, ...patch }
     setPrefs(next)
     savePrefs(next)
   }
-  const closeSearch = () => {
-    setQ('')
-    setSearchOpen(false)
+  // Enter di bilah lokasi: server menilai path-nya dulu (~ dan symlink diselesaikan), yang salah tetap bisa diperbaiki
+  const goTo = (raw: string) => {
+    const p = raw.trim()
+    if (!p || p === path) return setTyping(null)
+    c.tree(p, prefs.all).then(
+      d => {
+        setTyping(null)
+        openFolder(d.path)
+      },
+      e => c.showToast(errText(e)),
+    )
   }
+  const pin = (p: string) => c.addFolder(p).then(l => { setShortcuts(l); c.showToast('Disematkan sebagai pintasan') }, e => c.showToast(errText(e)))
+
+  // satu menu untuk titik tiga dan klik kanan
+  const entryMenu = (p: string, dir: boolean) => (close: () => void) => (
+    <>
+      <button className="iv-pop-item" onClick={() => { close(); if (dir) openFolder(p); else setPreview(p) }}><span><span className="n">Buka</span><small>{shortPath(p)}</small></span></button>
+      {dir ? (
+        <>
+          <button className="iv-pop-item" onClick={() => { close(); openCode(p) }}><span className="n">Buka sebagai kode</span></button>
+          <button className="iv-pop-item" onClick={() => { close(); sessionHere(p) }}><span className="n">Buka sesi di sini</span></button>
+          {c.terminalEnabled ? <button className="iv-pop-item" onClick={() => { close(); setUI({ terminal: p }) }}><span className="n">Buka terminal di sini</span></button> : null}
+          <hr />
+          <button className="iv-pop-item" onClick={() => { close(); void pin(p) }}><span className="n">Sematkan sebagai pintasan</span></button>
+        </>
+      ) : null}
+      <button className="iv-pop-item" onClick={() => { copyText(p); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
+    </>
+  )
+  // klik kanan di ruang kosong: untuk folder yang sedang dibuka
+  const hereMenu = (p: string) => (close: () => void) => (
+    <>
+      <button className="iv-pop-item" onClick={() => { close(); setTick(t => t + 1) }}><span className="n">Muat ulang</span></button>
+      <button className="iv-pop-item" onClick={() => { close(); search.show() }}><span className="n">Cari di folder ini</span></button>
+      <button className="iv-pop-item" onClick={() => { close(); setPref({ all: !prefs.all }) }}><span className="n">{prefs.all ? 'Sembunyikan berkas tersembunyi' : 'Tampilkan semua'}</span></button>
+      <hr />
+      <button className="iv-pop-item" onClick={() => { close(); openCode(p) }}><span className="n">Buka sebagai kode</span></button>
+      <button className="iv-pop-item" onClick={() => { close(); sessionHere(p) }}><span className="n">Buka sesi di sini</span></button>
+      {c.terminalEnabled ? <button className="iv-pop-item" onClick={() => { close(); setUI({ terminal: p }) }}><span className="n">Buka terminal di sini</span></button> : null}
+      <hr />
+      <button className="iv-pop-item" onClick={() => { close(); void pin(p) }}><span className="n">Sematkan sebagai pintasan</span></button>
+      <button className="iv-pop-item" onClick={() => { copyText(p); c.showToast('Path folder disalin'); close() }}><span className="n">Salin path folder</span></button>
+    </>
+  )
   const parts = path ? crumbs(path, shortcuts) : []
   // isi lama tetap tampil saat dimuat ulang di folder yang sama; pindah folder menampilkan "Memuat"
   const cur = res && res.path === path ? res : undefined
   const d = cur?.data
   const entries = d ? sortEntries(d.entries, prefs.sort) : []
-  const searching2 = q.trim().length >= 2
 
   // menu penampilan: dipakai di bilah breadcrumb (titik tiga) dan di bilah pencarian (ikon pengaturan)
   const viewMenu = (icon: ReactNode, title: string) => (
@@ -168,23 +183,42 @@ export default function FolderView() {
         {!ui.sidebarOpen ? <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: true })} title="Tampilkan sidebar (Ctrl+B)"><I n="sidebar" /></button> : null}
         <button className="iv-icon-btn" onClick={() => histGo(-1)} disabled={pos <= 0} title="Mundur"><I n="arrowLeft" /></button>
         <button className="iv-icon-btn" onClick={() => histGo(1)} disabled={pos >= histLen() - 1} title="Maju"><I n="arrowRight" /></button>
-        {searchOpen ? (
+        {search.open ? (
           <div className="iv-fv-bar search">
             <I n="folderSearch" s={17} c="var(--dim)" />
             <input
               autoFocus
-              value={q}
-              placeholder="Cari folder ini"
-              onChange={e => setQ(e.target.value)}
+              value={search.q}
+              placeholder="Cari berkas atau folder di sini"
+              onChange={e => search.setQ(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Escape') closeSearch()
+                if (e.key === 'Escape') search.close()
               }}
             />
-            {searching ? <span className="iv-spin" /> : q ? <button className="iv-icon-btn" style={{ width: 22, height: 22 }} onClick={() => setQ('')} title="Bersihkan pencarian"><I n="close" s={13} /></button> : null}
+            {search.searching ? <span className="iv-spin" /> : search.q ? <button className="iv-icon-btn" style={{ width: 22, height: 22 }} onClick={() => search.setQ('')} title="Bersihkan pencarian"><I n="close" s={13} /></button> : null}
             {viewMenu(<I n="sliders" s={17} />, 'Penampilan folder')}
           </div>
+        ) : typing !== null ? (
+          <div className="iv-fv-bar search">
+            <I n="home" s={17} c="var(--dim)" />
+            <input
+              autoFocus
+              value={typing}
+              spellCheck={false}
+              aria-label="Path absolut folder"
+              placeholder="/Data_A/project/... atau ~/..."
+              onChange={e => setTyping(e.target.value)}
+              onFocus={e => e.currentTarget.select()}
+              onBlur={() => setTyping(null)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') goTo(typing)
+                else if (e.key === 'Escape') setTyping(null)
+              }}
+            />
+          </div>
         ) : (
-          <div className="iv-fv-bar">
+          // klik di bilah (selain folder induk) mengubahnya jadi kolom path absolut
+          <div className="iv-fv-bar path" title="Klik untuk melihat atau mengetik path absolut" onClick={e => { if (!(e.target as Element).closest('button, .iv-pop')) setTyping(path ?? '') }}>
             <nav className="iv-fv-crumbs" aria-label="Lokasi folder">
               <span style={{ display: 'inline-flex', color: 'var(--dim)', marginRight: 6 }}><I n="home" s={17} /></span>
               {parts.length ? parts.map((p, i) => (
@@ -199,36 +233,35 @@ export default function FolderView() {
             {viewMenu(<span className="iv-fv-vdots"><I n="dots" /></span>, 'Penampilan folder')}
           </div>
         )}
-        <button className={`iv-fv-sbtn${searchOpen ? ' on' : ''}`} onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))} title="Cari berkas di folder ini"><I n="folderSearch" s={18} /></button>
+        <button className={`iv-fv-sbtn${search.open ? ' on' : ''}`} onClick={() => { setTyping(null); if (search.open) search.close(); else search.show() }} title="Cari berkas atau folder di sini"><I n="folderSearch" s={18} /></button>
         {path ? <button className="iv-icon-btn" onClick={() => { copyText(path); c.showToast('Path folder disalin') }} title="Salin path folder yang dibuka"><I n="copy" /></button> : null}
         {path ? <button className="iv-btn-mini" onClick={() => sessionHere(path)} title="Sesi baru dengan folder kerja ini">Buka sesi di sini</button> : null}
         {path ? <TerminalButton cwd={path} /> : null}
         <button className="iv-icon-btn" onClick={() => setTick(t => t + 1)} title="Muat ulang isi folder"><I n="refresh" s={16} /></button>
       </div>
-      <div className="iv-fv-body">
+      <div className="iv-fv-body" onContextMenu={path ? ctx(hereMenu(path)) : undefined}>
         <div className="iv-fv-list">
           {!path ? <div className="iv-fv-note">Pilih pintasan folder di sidebar untuk melihat isinya.</div> : null}
-          {path && !cur && !searching2 ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
-          {cur?.err && !searching2 ? <div className="iv-fv-note err">{cur.err}</div> : null}
-          {searching2 ? (
+          {path && !cur && !search.active ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
+          {cur?.err && !search.active ? <div className="iv-fv-note err">{cur.err}</div> : null}
+          {search.active ? (
             <>
-              {searchErr ? <div className="iv-fv-note err">{searchErr}</div> : null}
-              {searching ? <div className="iv-fv-note"><span className="iv-spin" /> Mencari…</div> : null}
-              {found && !searching ? (
+              {search.err ? <div className="iv-fv-note err">{search.err}</div> : null}
+              {search.searching ? <div className="iv-fv-note"><span className="iv-spin" /> Mencari…</div> : null}
+              {search.found ? (
                 <>
-                  <div className="iv-fv-note">
-                    {found.entries.length ? `${found.entries.length} berkas cocok dengan "${found.q}"${found.truncated ? `, ${found.truncated} lagi tidak ditampilkan` : ''}` : `Tidak ada berkas yang cocok dengan "${found.q}"`}
-                  </div>
-                  {found.entries.map(e => (
-                    <div key={e.path} role="button" tabIndex={0} className="iv-fv-row" title={e.path} onClick={() => setPreview(e.path)} onKeyDown={k => { if (k.target === k.currentTarget && k.key === 'Enter') setPreview(e.path) }}>
-                      <span className="iv-tree-ico"><I n="file" s={18} /></span>
-                      <span className="iv-fv-name">{e.name}</span>
-                      <span className="iv-fv-sub">{shortPath(e.path.slice(0, e.path.length - e.name.length - 1))}</span>
-                      <RowMenu>
-                        {close => <button className="iv-pop-item" onClick={() => { copyText(e.path); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>}
-                      </RowMenu>
-                    </div>
-                  ))}
+                  <div className="iv-fv-note">{searchNote(search.found)}</div>
+                  {search.found.entries.map(e => {
+                    const click = () => (e.dir ? openFolder(e.path) : setPreview(e.path))
+                    return (
+                      <div key={e.path} role="button" tabIndex={0} className="iv-fv-row" title={e.path} onClick={click} onContextMenu={ctx(entryMenu(e.path, !!e.dir))} onKeyDown={k => { if (k.target === k.currentTarget && k.key === 'Enter') click() }}>
+                        <span className="iv-tree-ico" style={e.dir ? { color: 'var(--accent)' } : undefined}><I n={e.dir ? 'folder' : 'file'} s={18} /></span>
+                        <span className="iv-fv-name">{e.name}</span>
+                        <span className="iv-fv-sub">{shortPath(e.path.slice(0, e.path.length - e.name.length - 1))}</span>
+                        <RowMenu>{entryMenu(e.path, !!e.dir)}</RowMenu>
+                      </div>
+                    )
+                  })}
                 </>
               ) : null}
             </>
@@ -245,6 +278,7 @@ export default function FolderView() {
                     className={`iv-fv-row${e.hidden ? ' dim' : ''}`}
                     title={p}
                     onClick={click}
+                    onContextMenu={ctx(entryMenu(p, e.dir))}
                     onKeyDown={k => {
                       if (k.target === k.currentTarget && (k.key === 'Enter' || k.key === ' ')) {
                         k.preventDefault()
@@ -258,15 +292,7 @@ export default function FolderView() {
                     {!e.dir ? <span className="iv-fv-sub">{fmtSize(e.size)}</span> : null}
                     <span className="iv-fv-sub">{fmtTime(e.mtime)}</span>
                     <GitMark code={e.git} />
-                    <RowMenu>
-                      {close => (
-                        <>
-                          {e.dir ? <button className="iv-pop-item" onClick={() => { c.addFolder(p).then(l => { setShortcuts(l); c.showToast('Disematkan sebagai pintasan') }, er => c.showToast(errText(er))); close() }}><span><span className="n">Sematkan sebagai pintasan</span><small>{shortPath(p)}</small></span></button> : null}
-                          {e.dir ? <button className="iv-pop-item" onClick={() => { sessionHere(p); close() }}><span className="n">Buka sesi di sini</span></button> : null}
-                          <button className="iv-pop-item" onClick={() => { copyText(p); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
-                        </>
-                      )}
-                    </RowMenu>
+                    <RowMenu>{entryMenu(p, e.dir)}</RowMenu>
                   </div>
                 )
               }) : (
@@ -275,7 +301,7 @@ export default function FolderView() {
                     const p = join(path!, e.name)
                     const click = () => (e.dir ? openFolder(p) : setPreview(p))
                     return (
-                      <button key={e.name} className={`iv-fv-card${e.hidden ? ' dim' : ''}`} title={p} onClick={click}>
+                      <button key={e.name} className={`iv-fv-card${e.hidden ? ' dim' : ''}`} title={p} onClick={click} onContextMenu={ctx(entryMenu(p, e.dir))}>
                         <span className="iv-fv-card-ico" style={e.dir ? { color: 'var(--accent)' } : undefined}><I n={e.dir ? 'folder' : 'file'} s={34} w={1.4} /></span>
                         <span className="iv-fv-card-name">{e.name}</span>
                         <span className="iv-fv-sub">{e.dir ? (e.count !== undefined ? `${e.count} item` : '') : fmtSize(e.size)}</span>
@@ -284,13 +310,14 @@ export default function FolderView() {
                   })}
                 </div>
               )}
-              {d && !searching2 && !d.entries.length && !d.hidden ? <div className="iv-fv-note">Folder kosong</div> : null}
-              {d?.hidden && !searching2 ? <button className="iv-fv-note link" onClick={() => setPref({ all: true })}>{d.hidden} item disembunyikan, tampilkan</button> : null}
-              {d?.truncated && !searching2 ? <div className="iv-fv-note">{d.truncated} item lagi tidak ditampilkan</div> : null}
+              {d && !search.active && !d.entries.length && !d.hidden ? <div className="iv-fv-note">Folder kosong</div> : null}
+              {d?.hidden && !search.active ? <button className="iv-fv-note link" onClick={() => setPref({ all: true })}>{d.hidden} item disembunyikan, tampilkan</button> : null}
+              {d?.truncated && !search.active ? <div className="iv-fv-note">{d.truncated} item lagi tidak ditampilkan</div> : null}
             </>
           )}
         </div>
       </div>
+      {menu}
       {preview ? createPortal(<FilePreview path={preview} onClose={() => setPreview(null)} />, document.body) : null}
     </div>
   )

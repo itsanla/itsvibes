@@ -261,60 +261,115 @@ export async function listDir(raw: string, all: boolean, fresh = false): Promise
   return { path: dir, repo: repo ?? undefined, entries: out, hidden: entries.length - shown.length, truncated: shown.length - out.length }
 }
 
-// ---------- pencarian berkas ----------
+// ---------- pencarian berkas dan folder ----------
 
 const SEARCH_MAX = 200 // hasil dipotong, sisanya hanya dihitung
-const SEARCH_DIRS = 400 // sebanyak ini folder yang boleh dimasuki satu pencarian
-const SEARCH_DEPTH = 8
+const SEARCH_MS = 6000 // folder sebesar home tidak ditelusuri sampai habis; yang belum sempat dilaporkan lewat `partial`
+const SEARCH_PARALLEL = 24
 
-// tanpa repo git: telusuri folder anak sendiri, aturan sembunyi sama seperti pohon
-async function walkSearch(dir: string, depth: number, all: boolean, q: string, out: TreeSearchHit[], budget: { dirs: number }) {
-  if (depth <= 0 || budget.dirs <= 0 || out.length >= SEARCH_MAX) return
-  budget.dirs--
-  const dirents = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => null)
-  if (!dirents) return
-  for (const d of dirents) {
-    if (out.length >= SEARCH_MAX || budget.dirs <= 0) return
-    if (!all && HIDDEN.has(d.name)) continue
-    const p = path.join(dir, d.name)
-    if (d.isDirectory()) await walkSearch(p, depth - 1, all, q, out, budget)
-    else if (d.name.toLowerCase().includes(q)) out.push({ name: d.name, path: p })
+// isi repo git tanpa yang diabaikan .gitignore, supaya hasilnya sama dengan yang tampil di pohon. null: telusuri biasa saja
+// (bukan repo, tidak bisa dibaca git, atau folder yang dibuka sendiri diabaikan, misalnya dist/)
+async function repoFiles(dir: string): Promise<{ files: string[]; dirs: string[] } | null> {
+  const out = await run(dir, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).catch(() => '')
+  if (!out) return null
+  const files: string[] = []
+  const dirs: string[] = [] // repo lain di dalam repo ini, tercatat sebagai "nama/"
+  for (const p of new Set(out.split('\0'))) {
+    if (!p || p.split('/').some(seg => HIDDEN.has(seg))) continue
+    if (p.endsWith('/')) dirs.push(p.slice(0, -1))
+    else files.push(p)
   }
+  return { files, dirs }
 }
 
-// mencari berkas hanya di dalam folder yang dibuka beserta anak-anaknya
-export async function searchDir(raw: string, rawQ: string, all: boolean): Promise<TreeSearch> {
-  const dir = resolveDir(raw)
-  const q = String(rawQ ?? '').trim().toLowerCase()
-  if (!q) throw new FolderError(400, 'Kata kunci pencarian kosong')
-  let hits: TreeSearchHit[] = []
-  const repo = repoOf(dir)
-  if (repo && !all) {
-    // satu proses git untuk seluruh repo: berkas terlacak plus yang belum dilacak dan tidak diabaikan,
-    // supaya hasilnya sama dengan yang tampil di pohon
-    const rel = path.relative(repo, dir)
-    const prefix = rel ? rel.split(path.sep).join('/') + '/' : ''
-    const out = await run(repo, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).catch(() => '')
-    for (const p of out.split('\0')) {
-      if (!p || !p.startsWith(prefix)) continue
-      const rest = p.slice(prefix.length)
-      if (rest.split('/').some(seg => HIDDEN.has(seg))) continue
-      const name = p.split('/').pop()!
-      if (name.toLowerCase().includes(q)) hits.push({ name, path: path.join(repo, p) })
-    }
-  } else {
-    await walkSearch(dir, SEARCH_DEPTH, all, q, hits, { dirs: SEARCH_DIRS })
+// Mencari di dalam folder yang dibuka beserta semua anaknya. Setiap kata harus ada di path (relatif), minimal satu di namanya;
+// kata yang memuat garis miring dicocokkan ke path saja.
+export async function searchDir(raw: string, rawQ: string, all: boolean, withDirs = false): Promise<TreeSearch> {
+  const root = resolveDir(raw)
+  const q = String(rawQ ?? '').trim()
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) throw new FolderError(400, 'Kata kunci pencarian kosong')
+  const found = new Map<string, TreeSearchHit & { rel: string; rank: number }>()
+  const test = (rel: string, dir: boolean) => {
+    if (dir && !withDirs) return
+    const low = rel.toLowerCase()
+    const name = low.slice(low.lastIndexOf('/') + 1)
+    if (!words.every(w => low.includes(w)) || !words.some(w => w.includes('/') || name.includes(w))) return
+    const rank = name === words[0] || name.replace(/\.[^.]+$/, '') === words[0] ? 0 : name.startsWith(words[0]) ? 1 : name.includes(words[0]) ? 2 : 3
+    found.set(rel, { name: rel.slice(rel.lastIndexOf('/') + 1), path: path.join(root, rel), ...(dir ? { dir: true } : {}), rel, rank })
   }
-  hits.sort((a, b) => a.name.localeCompare(b.name, 'id', { numeric: true, sensitivity: 'base' }) || a.path.localeCompare(b.path))
-  const truncated = Math.max(0, hits.length - SEARCH_MAX)
-  return { path: dir, q: String(rawQ ?? '').trim(), entries: hits.slice(0, SEARCH_MAX), truncated }
+  const until = Date.now() + SEARCH_MS
+  // melebar per tingkat: folder yang dekat selalu terbaca lebih dulu, satu subfolder besar tidak menghabiskan jatah yang lain
+  let level = ['']
+  const repoRoot = repoOf(root)
+  while (level.length && Date.now() < until) {
+    const next: string[] = []
+    const queue = level.values()
+    const left: string[] = []
+    await Promise.all(Array.from({ length: SEARCH_PARALLEL }, async () => {
+      for (const rel of queue) {
+        if (Date.now() >= until) {
+          left.push(rel)
+          continue
+        }
+        const abs = path.join(root, rel)
+        if (!all && (rel ? fs.existsSync(path.join(abs, '.git')) : repoRoot)) {
+          const git = await repoFiles(abs)
+          if (git) {
+            const seen = new Set<string>()
+            for (const p of git.files) {
+              test(rel ? `${rel}/${p}` : p, false)
+              for (let i = p.lastIndexOf('/'); i > 0; i = p.lastIndexOf('/', i - 1)) {
+                const d = p.slice(0, i)
+                if (seen.has(d)) break
+                seen.add(d)
+                test(rel ? `${rel}/${d}` : d, true)
+              }
+            }
+            for (const d of git.dirs) {
+              const r = rel ? `${rel}/${d}` : d
+              test(r, true)
+              next.push(r)
+            }
+            continue
+          }
+        }
+        const dirents = await fs.promises.readdir(abs, { withFileTypes: true }).catch(() => null)
+        for (const d of dirents ?? []) {
+          if (!all && HIDDEN.has(d.name)) continue
+          const r = rel ? `${rel}/${d.name}` : d.name
+          if (d.isDirectory()) {
+            test(r, true)
+            next.push(r)
+          } else if (d.isSymbolicLink()) {
+            // tujuan tautan tidak ditelusuri (bisa berputar), tetapi jenisnya harus benar supaya folder tidak dibuka sebagai berkas
+            const st = await fs.promises.stat(path.join(abs, d.name)).catch(() => null)
+            test(r, !!st?.isDirectory())
+          } else test(r, false)
+        }
+      }
+    }))
+    level = left.length ? left : next
+  }
+  const depth = (r: string) => r.split('/').length
+  const hits = [...found.values()].sort((a, b) =>
+    a.rank - b.rank || Number(!!b.dir) - Number(!!a.dir) || depth(a.rel) - depth(b.rel) || a.rel.localeCompare(b.rel, 'id', { numeric: true, sensitivity: 'base' }))
+  // berkas yang sudah dihapus tetapi masih tercatat di git tidak bisa dibuka
+  const top = hits.slice(0, SEARCH_MAX * 2)
+  const alive = await Promise.all(top.map(h => fs.promises.lstat(h.path).then(() => true, () => false)))
+  const entries = top.filter((_, i) => alive[i]).slice(0, SEARCH_MAX)
+  const gone = alive.filter(x => !x).length
+  return {
+    path: root, q, entries: entries.map(({ name, path: p, dir }) => ({ name, path: p, ...(dir ? { dir } : {}) })),
+    truncated: hits.length - gone - entries.length, ...(level.length ? { partial: true } : {}),
+  }
 }
 
 // ---------- rute HTTP (dipanggil index.ts setelah token diperiksa) ----------
 
 export async function foldersApi(method: string, url: URL, input: Record<string, unknown>): Promise<[number, unknown]> {
   try {
-    if (url.pathname === '/api/tree/search' && method === 'GET') return [200, await searchDir(url.searchParams.get('path') ?? '', url.searchParams.get('q') ?? '', url.searchParams.get('all') === '1')]
+    if (url.pathname === '/api/tree/search' && method === 'GET') return [200, await searchDir(url.searchParams.get('path') ?? '', url.searchParams.get('q') ?? '', url.searchParams.get('all') === '1', url.searchParams.get('dirs') === '1')]
     if (url.pathname === '/api/tree' && method === 'GET') return [200, await listDir(url.searchParams.get('path') ?? '', url.searchParams.get('all') === '1', url.searchParams.get('fresh') === '1')]
     if (url.pathname === '/api/folders') {
       if (method === 'GET') return [200, readShortcuts()]
