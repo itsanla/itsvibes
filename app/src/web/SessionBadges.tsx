@@ -1,17 +1,39 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ShellTask } from '../../../shared/protocol'
 import { useElapsed } from '../lib/useElapsed'
+import BrowserView from './BrowserView'
 import { Drawer, I } from './ui'
 
 // Lencana di samping chip model: browser yang sedang dipakai Claude dan shell latar belakang yang masih hidup.
 
-export function BrowserBadge({ sessionId }: { sessionId: string }) {
+// drawer yang sedang ditonton tidak ikut tertutup saat Claude selesai memakai browser
+export function BrowserBadge({ active }: { active: boolean }) {
+  const [open, setOpen] = useState(false)
+  if (!active && !open) return null
   return (
-    <a className="iv-cbadge run" href={`/browser?s=${sessionId}`} target="_blank" rel="noopener" title="Buka layar browser di tab baru">
-      <i className="iv-dot run" />
-      <I n="globe" s={13} />
-      <span>Browser aktif</span>
-    </a>
+    <>
+      <button className="iv-cbadge run" onClick={() => setOpen(true)} title="Lihat layar browser">
+        <i className="iv-dot run" />
+        <I n="globe" s={13} />
+        <span>Browser aktif</span>
+      </button>
+      {open ? createPortal(<BrowserDrawer onClose={() => setOpen(false)} />, document.body) : null}
+    </>
+  )
+}
+
+// layar browser di drawer; "Tampil menyeluruh" melebarkan drawer yang sama, jadi sambungannya tidak terputus
+function BrowserDrawer({ onClose }: { onClose: () => void }) {
+  const [full, setFull] = useState(false)
+  return (
+    <Drawer
+      title="Browser" sub="Chromium di Bima" onClose={onClose} className={`browser${full ? ' full' : ''}`}
+      onEscape={() => { if (full) setFull(false); return full }}
+      actions={<button className="iv-btn" onClick={() => setFull(f => !f)}><I n={full ? 'shrink' : 'expand'} s={14} /> {full ? 'Perkecil' : 'Tampil menyeluruh'}</button>}
+    >
+      <BrowserView inDrawer />
+    </Drawer>
   )
 }
 

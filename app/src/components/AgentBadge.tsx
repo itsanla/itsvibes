@@ -89,7 +89,7 @@ function AgentChat({ sessionId, agent }: { sessionId: string; agent: AgentInfo }
       <Text style={s.itemSub}>{agent.name} · {label(agent)}</Text>
       {!items ? <ActivityIndicator color={C.accent} style={{ margin: 16 }} /> : null}
       {nodes.map((n, i) => n.kind === 'tools'
-        ? <ToolGroup key={n.tools[0].id} tools={n.tools} results={results} running={running} sessionId={sessionId} />
+        ? <ToolGroup key={n.tools[0].id} tools={n.tools} results={results} running={running} />
         : <ChatRow key={n.item.id + i} item={n.item} sessionId={sessionId} />)}
       {running && items ? <View style={s.working}><ActivityIndicator color={C.accent} size="small" /><Text style={s.itemSub}>Sub-agent bekerja…</Text></View> : null}
     </View>

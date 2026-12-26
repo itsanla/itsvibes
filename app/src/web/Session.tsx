@@ -147,7 +147,7 @@ export default function SessionView({ id }: { id: string }) {
           <div className="iv-stream">
             {chat?.loading ? <div className="iv-top-note"><span className="iv-spin" style={{ display: 'inline-block' }} /> Memuat riwayat…</div> : chat?.loaded && chat.before === null ? <div className="iv-top-note">Awal sesi</div> : null}
             {nodes.map((n, i) => n.kind === 'tools'
-              ? <div key={n.tools[0].id} data-ids={n.tools.map(t => t.id).join(' ')}><ToolBlock tools={n.tools} results={results} running={busy} sessionId={id} /></div>
+              ? <div key={n.tools[0].id} data-ids={n.tools.map(t => t.id).join(' ')}><ToolBlock tools={n.tools} results={results} running={busy} /></div>
               : <div key={n.item.id + i} data-ids={n.item.id}><Message item={n.item} sessionId={id} /></div>)}
             {chat?.streaming ? <div className="iv-msg"><Markdown text={chat.streaming} /></div> : null}
             {(run?.pending ?? []).map(p => <RequestCard key={p.id} req={p} onAnswer={a => c.answer(a)} />)}
@@ -183,7 +183,7 @@ export default function SessionView({ id }: { id: string }) {
             onRemoveAttach={att.remove}
             extra={
               <>
-                {status !== 'closed' && browserActive(items) ? <BrowserBadge sessionId={id} /> : null}
+                <BrowserBadge active={status !== 'closed' && browserActive(items)} />
                 <AgentChip sessionId={id} agents={c.sessionAgents(id)} />
                 <ShellBadge shells={run?.shells ?? []} />
                 <SessionTools id={id} />

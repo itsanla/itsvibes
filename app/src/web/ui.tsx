@@ -78,6 +78,8 @@ const PATHS: Record<string, string[]> = {
   arrowLeft: ['M19 12H5', 'M11 6l-6 6 6 6'],
   arrowRight: ['M5 12h14', 'M13 6l6 6-6 6'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
+  expand: ['M14 4h6v6', 'M20 4l-7 7', 'M10 20H4v-6', 'M4 20l7-7'],
+  shrink: ['M13 5v6h6', 'M20 4l-7 7', 'M11 19v-6H5', 'M4 20l7-7'],
   keyboard: ['M3 6h18v12H3z', 'M7 10h.01', 'M11 10h.01', 'M15 10h.01', 'M7 14h10'],
   pin: ['M12 16v5', 'M9 3h6l-1 6 3 3v2H7v-2l3-3z'],
   eye: ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
@@ -225,33 +227,39 @@ export function Dialog({ title, onClose, children, width }: { title: string; onC
 }
 
 // Drawer dari kanan ke kiri (pola Drawer di alursekolah-app): masuk 420 ms, keluar 240 ms, latar memudar, Esc dan klik latar menutup
-export function Drawer({ title, sub, onClose, children, wide, half }: { title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean; half?: boolean }) {
+// onEscape mengembalikan true kalau Esc sudah ditangani isi drawer; actions: tombol di sebelah tutup
+export function Drawer({ title, sub, onClose, children, wide, half, className, actions, onEscape }: {
+  title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean; half?: boolean; className?: string; actions?: ReactNode; onEscape?: () => boolean
+}) {
   const [out, setOut] = useState(false)
   const close = () => {
     if (out) return
     setOut(true)
     setTimeout(onClose, 240)
   }
-  const closeRef = useRef(close)
+  const escRef = useRef(close)
   useEffect(() => {
-    closeRef.current = close
+    escRef.current = () => { if (!onEscape?.()) close() }
   })
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current()
+      if (e.key === 'Escape') escRef.current()
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [])
   return (
     <div className={`iv-drawer-scrim${out ? ' out' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()}>
-      <aside className={`iv-drawer${wide ? ' wide' : ''}${half ? ' half' : ''}`} role="dialog" aria-label={title}>
+      <aside className={`iv-drawer${wide ? ' wide' : ''}${half ? ' half' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-label={title}>
         <div className="iv-drawer-head">
           <div style={{ minWidth: 0 }}>
             <h3>{title}</h3>
             {sub ? <small>{sub}</small> : null}
           </div>
-          <button className="iv-icon-btn" onClick={close} aria-label="Tutup"><I n="close" /></button>
+          <div className="iv-drawer-actions">
+            {actions}
+            <button className="iv-icon-btn" onClick={close} aria-label="Tutup"><I n="close" /></button>
+          </div>
         </div>
         <div className="iv-drawer-body">{children}</div>
       </aside>

@@ -239,7 +239,7 @@ export default function SessionScreen() {
         }}
         keyExtractor={n => (n.kind === 'tools' ? n.tools[0].id : n.item.id)}
         renderItem={({ item: node }) =>
-          node.kind === 'tools' ? <ToolGroup tools={node.tools} results={results} running={busy} sessionId={id} /> : (() => {
+          node.kind === 'tools' ? <ToolGroup tools={node.tools} results={results} running={busy} /> : (() => {
             const marked = mark?.session === id && mark.item === node.item.id
             return <ChatRow item={node.item} sessionId={id} showTimes={c.showTimes(id)} mark={marked ? mark.q : undefined} onMarkLayout={marked ? onMarkLayout : undefined} />
           })()

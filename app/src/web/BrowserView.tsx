@@ -33,7 +33,7 @@ const embedded = typeof window !== 'undefined' && 'ReactNativeWebView' in window
 const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0)
 
-export default function BrowserView({ from }: { from?: string }) {
+export default function BrowserView({ from, inDrawer }: { from?: string; inDrawer?: boolean }) {
   const c = useClient()
   const canvas = useRef<HTMLCanvasElement>(null)
   const typer = useRef<HTMLInputElement>(null)
@@ -55,8 +55,8 @@ export default function BrowserView({ from }: { from?: string }) {
   }
 
   useEffect(() => {
-    document.title = 'Browser · itsvibes'
-  }, [])
+    if (!inDrawer) document.title = 'Browser · itsvibes'
+  }, [inDrawer])
 
   // sambungan WebSocket; menyambung ulang sendiri kalau putus
   useEffect(() => {
@@ -223,6 +223,7 @@ export default function BrowserView({ from }: { from?: string }) {
   }
 
   const keyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation() // Esc dan pintasan milik halaman di browser itu, bukan drawer atau itsvibes
     if (e.nativeEvent.isComposing || e.key === 'Unidentified' || e.keyCode === 229) return // teks dari keyboard HP ditangani onInput
     const mod = mods(e)
     const ctrl = e.ctrlKey || e.metaKey
@@ -250,6 +251,7 @@ export default function BrowserView({ from }: { from?: string }) {
     const text = e.clipboardData.getData('text')
     if (text) {
       e.preventDefault()
+      e.stopPropagation()
       send({ t: 'text', text })
     }
   }
@@ -258,7 +260,7 @@ export default function BrowserView({ from }: { from?: string }) {
   return (
     <div className="iv-br">
       <div className="iv-br-top">
-        {embedded ? null : <a className="iv-icon-btn" href={from ? `/session/${from}` : '/'} title="Kembali ke itsvibes"><I n="arrowLeft" /></a>}
+        {embedded || inDrawer ? null : <a className="iv-icon-btn" href={from ? `/session/${from}` : '/'} title="Kembali ke itsvibes"><I n="arrowLeft" /></a>}
         <div className="iv-br-tabs">
           {tabs.map(t => (
             <div key={t.id} className={`iv-br-tab${t.id === current ? ' on' : ''}`} onClick={() => send({ t: 'select', id: t.id })} title={t.url}>

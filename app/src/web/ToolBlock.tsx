@@ -1,13 +1,12 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import type { Tool, ToolResult } from '../lib/group'
-import { useClient } from '../lib/client'
 import { duration } from '../lib/format'
 import { useElapsed } from '../lib/useElapsed'
-import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
+import { imageRead, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import type { Line } from '../lib/codeLines'
 import { fenceLines } from '../lib/codeLines'
 import { commandLines, outputLines } from '../lib/termColors'
-import { Linkified } from './FileLinks'
+import { FilePreview, Linkified } from './FileLinks'
 import { CodeBlock } from './Markdown'
 import { Drawer, I } from './ui'
 
@@ -47,6 +46,7 @@ function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) 
   const k = kindOf(t.name)
   const failed = !!r?.isError
   const pending = !r && running
+  const image = failed ? null : imageRead(t)
   const live = useElapsed(pending ? Date.parse(t.ts) : undefined)
   const took = r ? duration(Date.parse(r.ts) - Date.parse(t.ts)) : live
   return (
@@ -61,7 +61,7 @@ function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) 
         {pending ? <span className="iv-spin" /> : null}
         {took ? <span className="iv-took">{took}</span> : null}
       </button>
-      {open ? (
+      {open && image ? <FilePreview path={image} onClose={() => setOpen(false)} /> : open ? (
         <Drawer wide title={failed ? 'Gagal' : pending ? k.doing : k.done} sub={toolLabel(t)} onClose={() => setOpen(false)}>
           <StepDetail t={t} r={r} failed={failed} pending={pending} />
         </Drawer>
@@ -70,58 +70,12 @@ function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) 
   )
 }
 
-// Kartu browser: pratinjau layar Chromium bersama selama Claude memakainya; klik membuka layar penuh di tab baru
-function BrowserCard({ sessionId, busy, last }: { sessionId?: string; busy: boolean; last: string }) {
-  const c = useClient()
-  const [src, setSrc] = useState('')
-  useEffect(() => {
-    if (!busy) return
-    let stop = false
-    let prev = ''
-    const tick = async () => {
-      try {
-        const r = await fetch(`${c.url}/api/browser/snapshot`, { headers: { authorization: `Bearer ${c.token}` } })
-        if (r.ok && !stop) {
-          const u = URL.createObjectURL(await r.blob())
-          setSrc(u)
-          if (prev) URL.revokeObjectURL(prev)
-          prev = u
-        }
-      } catch {
-        // pratinjau dilewati sekali
-      }
-    }
-    void tick()
-    const iv = setInterval(() => void tick(), 1200)
-    return () => {
-      stop = true
-      clearInterval(iv)
-      if (prev) URL.revokeObjectURL(prev)
-    }
-  }, [busy, c.url, c.token])
-  const href = `/browser${sessionId ? `?s=${sessionId}` : ''}`
-  return (
-    <a className={`iv-bcard${busy ? ' live' : ''}`} href={href} target="_blank" rel="noopener">
-      {busy && src ? <img src={src} alt="" draggable={false} /> : null}
-      <span className="iv-bcard-bar">
-        <I n="globe" s={16} />
-        <b>{busy ? 'Browser sedang dipakai' : 'Browser'}</b>
-        <span className="t">{last}</span>
-        {busy ? <span className="iv-dot run" /> : null}
-        <span className="open">Buka layar penuh <I n="external" s={13} /></span>
-      </span>
-    </a>
-  )
-}
-
 // Rangkaian langkah tool yang berurutan: satu baris ringkasan, klik untuk membuka rincian langkah
-export default function ToolBlock({ tools, results, running, sessionId }: { tools: Tool[]; results: Map<string, ToolResult>; running: boolean; sessionId?: string }) {
+export default function ToolBlock({ tools, results, running }: { tools: Tool[]; results: Map<string, ToolResult>; running: boolean }) {
   const [open, setOpen] = useState(false)
   const busy = running && tools.some(t => !results.has(t.id))
-  const browserTools = tools.filter(t => isBrowserTool(t.name))
   return (
     <div className="iv-tools">
-      {browserTools.length ? <BrowserCard sessionId={sessionId} busy={busy} last={toolLabel(browserTools[browserTools.length - 1])} /> : null}
       <button className="iv-tools-head" onClick={() => setOpen(o => !o)}>
         <span className={`iv-chev${open ? ' open' : ''}`}><I n="chevronRight" s={14} /></span>
         <span>{summarize(tools)}</span>

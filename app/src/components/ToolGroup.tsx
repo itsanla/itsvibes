@@ -5,12 +5,11 @@ import { useClient } from '../lib/client'
 import type { Tool, ToolResult } from '../lib/group'
 import { duration } from '../lib/format'
 import { useElapsed } from '../lib/useElapsed'
-import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
+import { imageRead, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { C, mono } from '../lib/theme'
 import { splitPaths } from '../lib/filepaths'
 import { commandLines, outputLines } from '../lib/termColors'
-import { BrowserCard } from './BrowserSheet'
-import { LinkedText } from './FileViewer'
+import { LinkedText, useOpenFile } from './FileViewer'
 import { CodeLinesText } from './CodeText'
 import Icon from './Icon'
 import Sheet from './Sheet'
@@ -71,6 +70,8 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
   const failed = !!r?.isError
   const pending = !r && running
   const edit = open ? parseEdit(t) : null
+  const image = failed ? null : imageRead(t)
+  const openFile = useOpenFile()
   const shell = /^(Bash|PowerShell)$/.test(t.name)
   const input = t.detail ?? t.input
   // teks yang memuat path berkas tetap tampil sebagai tautan yang bisa diketuk
@@ -84,7 +85,7 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
         {!last ? <View style={s.railLine} /> : null}
       </View>
       <View style={s.stepBody}>
-        <Pressable style={s.stepHead} onPress={() => setOpen(!open)}>
+        <Pressable style={s.stepHead} onPress={() => (image ? openFile(image) : setOpen(!open))}>
           <Text style={[s.verb, failed && { color: C.err }]}>{failed ? 'Gagal' : pending ? k.doing : k.done}</Text>
           <Text style={[s.target, k.file && { fontFamily: mono }]} numberOfLines={open ? undefined : 1}>{toolLabel(t)}</Text>
           <DiffCount t={t} />
@@ -103,14 +104,12 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
 }
 
 // satu baris ringkasan di percakapan; ketuk untuk membuka linimasa langkah di bottom sheet
-export default function ToolGroup({ tools, results, running, sessionId }: { tools: Tool[]; results: Map<string, ToolResult>; running: boolean; sessionId?: string }) {
+export default function ToolGroup({ tools, results, running }: { tools: Tool[]; results: Map<string, ToolResult>; running: boolean }) {
   const [open, setOpen] = useState(false)
   const busy = running && tools.some(t => !results.has(t.id))
   const title = summarize(tools)
-  const browserTools = tools.filter(t => isBrowserTool(t.name))
   return (
     <>
-      {browserTools.length ? <BrowserCard sessionId={sessionId} busy={busy} last={toolLabel(browserTools[browserTools.length - 1])} /> : null}
       <Pressable style={s.row} onPress={() => setOpen(true)}>
         {busy ? <ActivityIndicator size="small" color={C.accent} /> : null}
         <Text style={s.rowText} numberOfLines={1}>{title}</Text>

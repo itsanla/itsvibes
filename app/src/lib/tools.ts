@@ -1,4 +1,5 @@
 import type { ChatItem } from '../../../shared/protocol'
+import { isImage } from './filepaths'
 import type { Tool } from './group'
 
 export interface ToolKind { icon: string; noun: string; doing: string; done: string; file?: boolean }
@@ -40,6 +41,18 @@ export function toolLabel(t: Tool): string {
   }
   if (t.name.startsWith('mcp__')) return t.name.split('__').slice(1).join(' · ')
   return t.summary
+}
+
+// path gambar yang dibaca langkah ini: kliknya langsung menampilkan gambar, bukan masukan dan keluarannya
+export function imageRead(t: Tool): string | null {
+  if (t.name !== 'Read') return null
+  let path = t.summary
+  try {
+    path = String((JSON.parse(t.input) as Record<string, unknown>).file_path ?? path)
+  } catch {
+    // masukan terpotong: ringkasannya juga path
+  }
+  return isImage(path) ? path : null
 }
 
 export function summarize(tools: Tool[]): string {

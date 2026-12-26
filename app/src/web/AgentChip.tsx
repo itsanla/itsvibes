@@ -83,7 +83,7 @@ function AgentDrawer({ sessionId, agent, onClose }: { sessionId: string; agent: 
       <div ref={body} className="iv-agent-body">
         {!items ? <div className="iv-top-note"><span className="iv-spin" style={{ display: 'inline-block' }} /> Memuat…</div> : null}
         {nodes.map((n, i) => n.kind === 'tools'
-          ? <ToolBlock key={n.tools[0].id} tools={n.tools} results={results} running={running} sessionId={sessionId} />
+          ? <ToolBlock key={n.tools[0].id} tools={n.tools} results={results} running={running} />
           : <Message key={n.item.id + i} item={n.item} sessionId={sessionId} />)}
         {running && items ? <div className="iv-working"><span className="iv-dots"><span /><span /><span /></span> Sub-agent bekerja…</div> : null}
       </div>

@@ -259,14 +259,6 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-tools-head:hover { color: var(--text); background: var(--hover); }
 .iv-chev { transition: transform .12s; flex: none; } .iv-chev.open { transform: rotate(90deg); }
 .iv-steps { margin: 6px 0 0 8px; border-left: 1.5px solid var(--border); padding-left: 14px; }
-.iv-bcard { display: block; margin: 2px 0 6px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--card); color: var(--text); text-decoration: none; max-width: 520px; transition: border-color .15s, transform .15s; }
-.iv-bcard:hover { border-color: var(--blue); transform: translateY(-1px); }
-.iv-bcard.live { border-color: #5a3d31; }
-.iv-bcard img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; background: #fff; animation: iv-pop .25s ease-out; }
-.iv-bcard-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--dim); }
-.iv-bcard-bar b { color: var(--text); font-weight: 600; flex: none; }
-.iv-bcard-bar .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.iv-bcard-bar .open { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--link); font-size: 12.5px; flex: none; }
 .iv-step { margin: 2px 0; }
 .iv-step-head { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 4px 6px; border-radius: 8px; color: var(--dim); }
 .iv-step-head:hover { background: var(--hover); }
@@ -520,6 +512,11 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-agent-body .iv-working { font-size: 12px; }
 .iv-drawer.wide { width: min(680px, calc(100vw - 24px)); }
 .iv-drawer.half { width: min(max(50vw, 560px), calc(100vw - 24px)); }
+.iv-drawer-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.iv-drawer.browser { width: min(max(62vw, 640px), calc(100vw - 24px)); transition: width .28s cubic-bezier(.32,.72,0,1); }
+.iv-drawer.browser.full { width: 100vw; border-left: 0; }
+.iv-drawer.browser .iv-drawer-head { padding: 10px 14px; align-items: center; }
+.iv-drawer.browser .iv-drawer-body { padding: 0; overflow: hidden; gap: 0; }
 .iv-wrap .iv-pre pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: hidden; max-height: 42vh; }
 .iv-wait { display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 13px; margin-top: 6px; }
 .iv-seg-dot { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
