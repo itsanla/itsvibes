@@ -580,8 +580,8 @@ export class Run {
     }
   }
 
-  planUsage() {
-    return planFrom(this.q)
+  planUsage(last?: PlanInfo | null) {
+    return planFrom(this.q, last)
   }
 
   stop() {
@@ -638,7 +638,15 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 // API usage di SDK masih eksperimental: semua field dibaca dengan aman supaya perubahan bentuk tidak merusak server
-async function planFrom(q: Query): Promise<PlanInfo | null> {
+// angka dalam satu jendela hanya bisa naik, jadi selama jendela terakhir belum berakhir angka yang lebih kecil pasti basi
+function newest(cur: PlanWindow | null, last?: PlanWindow | null): PlanWindow | null {
+  if (!last?.resetsAt || Date.parse(last.resetsAt) <= Date.now()) return cur
+  return !cur || (last.utilization ?? 0) > (cur.utilization ?? 0) ? last : cur
+}
+
+// Saat titik kuota Anthropic menolak (terlalu sering ditanya), Claude Code menjawab dari header terakhir proses itu sendiri: bisa basi,
+// dan jendela yang sudah berakhir hilang. Hanya jawaban utuh yang punya kunci limits; di situ five_hour null = belum dipakai sejak reset.
+async function planFrom(q: Query, last?: PlanInfo | null): Promise<PlanInfo | null> {
   const u = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
   const r = u?.rate_limits
   const win = (label: string, x?: { utilization: number | null; resets_at: string | null } | null): PlanWindow | null =>
@@ -650,7 +658,14 @@ async function planFrom(q: Query): Promise<PlanInfo | null> {
     win('Sonnet', r.seven_day_sonnet),
     ...(r.model_scoped ?? []).map(m => win(m.display_name, m)),
   ].filter((w): w is PlanWindow => !!w)
-  return { subscription: u.subscription_type, session: win('Sesi saat ini', r.five_hour), weekly }
+  const label = 'Sesi saat ini'
+  if ('limits' in r) return { subscription: u.subscription_type, session: win(label, r.five_hour) ?? { label, utilization: 0, resetsAt: null }, weekly }
+  const old = last?.weekly.filter(w => !weekly.some(x => x.label === w.label)) ?? []
+  return {
+    subscription: u.subscription_type,
+    session: newest(win(label, r.five_hour), last?.session) ?? { label, utilization: null, resetsAt: null },
+    weekly: [...weekly.map(w => newest(w, last?.weekly.find(x => x.label === w.label)) ?? w), ...old],
+  }
 }
 
 // tanpa sesi yang berjalan: buka proses claude sebentar tanpa mengirim pesan (tidak memakai token) untuk membaca kuota
@@ -787,8 +802,9 @@ export class Hub {
       if (!last || last.plan) this.setPlan(source, null, true)
       return Promise.resolve()
     }
-    const run = [...this.runs.values()].find(r => r.source === source && !r.closing)
-    const every = !last?.ok || sourceType(source) !== 'claude' ? 60_000 : run ? 30_000 : 180_000
+    // proses yang terakhir bekerja punya angka paling baru; Claude Code sendiri menyimpan jawaban 60 detik, jadi lebih rapat tidak berguna
+    const run = [...this.runs.values()].filter(r => r.source === source && !r.closing).sort((a, b) => b.lastActivity - a.lastActivity)[0]
+    const every = !last?.ok || sourceType(source) !== 'claude' || run ? 60_000 : 180_000
     if (last && Date.now() - last.at < every) return Promise.resolve()
     const p = withTimeout(this.planOf(source, run), 30_000)
       // kuota gagal dibaca: angka terakhir sumber itu tetap tampil, dicoba lagi pada putaran berikutnya
@@ -827,7 +843,7 @@ export class Hub {
     if (type === 'api') return null // gateway lain tidak punya titik kuota yang dikenal
     if (type === 'grok') return xaiPlan(source)
     if (type === 'gpt') return gptPlan(source)
-    return run ? run.planUsage() : probePlan(source)
+    return run ? run.planUsage(this.plans.get(source)?.plan) : probePlan(source)
   }
 
   // akun ditambah, diubah, atau dihapus dari Pengaturan: sumber yang sudah tidak ada tidak boleh tetap jadi bawaan

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PlanWindow, SourceId } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
+import { resetIn } from '../lib/format'
 import AiControls from './AiControls'
 import { Drawer, setUI } from './ui'
 
@@ -11,21 +12,13 @@ const COLORS: Record<string, string> = {
 const colorOf = (id?: string, kind?: string) => COLORS[id ?? ''] ?? (kind === 'free' ? '#333' : '#8a8a8a')
 const fmt = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n))
 
-function resetIn(iso: string | null) {
-  if (!iso) return ''
-  const ms = new Date(iso).getTime() - Date.now()
-  if (ms <= 0) return 'Segera diatur ulang'
-  const h = Math.floor(ms / 3.6e6), m = Math.floor((ms % 3.6e6) / 6e4)
-  return `Diatur ulang dalam ${h ? `${h} jam ` : ''}${m} mnt`
-}
-
 function Plan({ w }: { w: PlanWindow }) {
   const pct = w.utilization ?? 0
   return (
     <div className="iv-card">
       <div className="row"><span>{w.label}</span><span>{w.utilization === null ? '-' : `${Math.round(pct)}% terpakai`}</span></div>
       <div className="iv-meter plan"><i style={{ width: `${Math.min(100, pct)}%` }} /></div>
-      <small>{resetIn(w.resetsAt)}</small>
+      <small>{resetIn(w)}</small>
     </div>
   )
 }

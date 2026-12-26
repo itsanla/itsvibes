@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ContextInfo, PlanWindow, SourceId } from '../../../shared/protocol'
 import { useClient, type Usage } from '../lib/client'
+import { resetIn } from '../lib/format'
 import { C } from '../lib/theme'
 import AiControls from './AiControls'
 import Icon from './Icon'
@@ -15,14 +16,6 @@ const COLORS: Record<string, string> = {
 const colorOf = (id?: string, kind?: string) => COLORS[id ?? ''] ?? (kind === 'free' ? '#333' : '#8a8a8a')
 
 export const fmtTokens = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n))
-
-function resetIn(iso: string | null) {
-  if (!iso) return ''
-  const ms = new Date(iso).getTime() - Date.now()
-  if (ms <= 0) return 'Segera diatur ulang'
-  const h = Math.floor(ms / 3.6e6), m = Math.floor((ms % 3.6e6) / 6e4)
-  return `Diatur ulang dalam ${h ? `${h} jam ` : ''}${m} mnt`
-}
 
 function Bar({ parts }: { parts: { pct: number; color: string }[] }) {
   return (
@@ -73,7 +66,7 @@ function PlanCard({ w }: { w: PlanWindow }) {
       <View style={[s.bar, { backgroundColor: '#0f2747' }]}>
         <View style={{ width: `${Math.min(100, pct)}%`, backgroundColor: C.blue }} />
       </View>
-      <Text style={s.cardSub}>{resetIn(w.resetsAt)}</Text>
+      <Text style={s.cardSub}>{resetIn(w)}</Text>
     </View>
   )
 }

@@ -1,4 +1,4 @@
-import type { ChatItem, PermissionMode, PlanInfo, SessionStatus } from '../../../shared/protocol'
+import type { ChatItem, PermissionMode, PlanInfo, PlanWindow, SessionStatus } from '../../../shared/protocol'
 import { C } from './theme'
 
 export function timeAgo(ms: number): string {
@@ -75,11 +75,22 @@ export const MODES: { mode: PermissionMode; label: string; hint: string }[] = [
   { mode: 'bypassPermissions', label: 'Bypass', hint: 'Semua tool tanpa izin. Hati-hati.' },
 ]
 
+// keterangan di bawah batang kuota
+export function resetIn(w: PlanWindow): string {
+  if (w.utilization === null) return 'Angka terbaru belum terbaca, dicoba lagi otomatis'
+  if (!w.resetsAt) return w.utilization ? '' : 'Belum dipakai sejak diatur ulang'
+  const ms = new Date(w.resetsAt).getTime() - Date.now()
+  if (ms <= 0) return 'Segera diatur ulang'
+  const h = Math.floor(ms / 3.6e6), m = Math.floor((ms % 3.6e6) / 6e4)
+  return `Diatur ulang dalam ${h ? `${h} jam ` : ''}${m} mnt`
+}
+
 // angka ringkas di kanan atas: kuota 5 jam, kuota mingguan, token konteks ("12% 16% 265k")
 export function liveLine(plan: PlanInfo | null, tokens?: number): string {
   const pct = (u?: number | null) => (u === null || u === undefined ? null : `${Math.round(u)}%`)
   const week = plan?.weekly.find(w => w.label === 'Semua model') ?? plan?.weekly[0]
-  return [pct(plan?.session?.utilization), pct(week?.utilization), tokens ? `${Math.round(tokens / 1000)}k` : null].filter(Boolean).join(' ')
+  // tanda '-' menjaga urutan, supaya kuota mingguan tidak terbaca sebagai kuota 5 jam
+  return [plan?.session ? pct(plan.session.utilization) ?? '-' : null, pct(week?.utilization), tokens ? `${Math.round(tokens / 1000)}k` : null].filter(Boolean).join(' ')
 }
 
 export const windowLabel = (n: number) => (n >= 1e6 ? `${n / 1e6}M` : `${n / 1000}k`)
