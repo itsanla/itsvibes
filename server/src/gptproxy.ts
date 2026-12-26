@@ -22,6 +22,8 @@ const imageUrl = (b: Json) => (b.source?.type === 'base64' ? `data:${b.source.me
 export const sessionOf = (body: Json, header?: unknown): string | undefined =>
   /^[0-9a-f-]{36}$/.exec(String(header ?? ''))?.[0] ?? /session_(?:id"\s*:\s*")?([0-9a-f-]{36})/.exec(String(body.metadata?.user_id ?? ''))?.[1]
 
+export const webTool = (body: Json): Json | undefined => ((body.tools ?? []) as Json[]).find(t => /^web_search_/.test(String(t.type ?? '')))
+
 export function toResponses(body: Json, model: string, images = false, sessionKey = sessionOf(body)): Json {
   const input: Json[] = []
   const system = typeof body.system === 'string' ? body.system : Array.isArray(body.system) ? body.system.map((b: Json) => String(b.text ?? '')).join('\n\n') : ''
@@ -65,14 +67,21 @@ export function toResponses(body: Json, model: string, images = false, sessionKe
   const choice = body.tool_choice?.type
   // Claude Code tidak punya tool gambar, jadi tool bawaan OpenAI ditawarkan di sini; permintaan kecil tanpa tool (judul, ringkasan) tidak perlu
   if (images && tools.length && (!choice || choice === 'auto')) tools.push({ type: 'image_generation', output_format: 'png' })
+  // WebSearch Claude Code berupa permintaan terpisah dengan tool server Anthropic; di sini dikerjakan pencarian web bawaan OpenAI
+  const web = webTool(body)
+  if (web) {
+    const filters = { ...(web.allowed_domains?.length ? { allowed_domains: web.allowed_domains } : {}), ...(web.blocked_domains?.length ? { blocked_domains: web.blocked_domains } : {}) }
+    tools.push({ type: 'web_search', ...(Object.keys(filters).length ? { filters } : {}) })
+  }
+  const searchOnly = !!web && tools.length === 1 && choice !== 'none'
   return {
     model,
     input,
     stream: true,
     store: false,
-    include: [],
+    include: web ? ['web_search_call.action.sources'] : [],
     tools,
-    tool_choice: !tools.length ? 'auto' : choice === 'any' ? 'required' : choice === 'none' ? 'none' : choice === 'tool' ? { type: 'function', name: body.tool_choice.name } : 'auto',
+    tool_choice: searchOnly || (web && choice === 'tool' && body.tool_choice.name === web.name) ? { type: 'web_search' } : !tools.length ? 'auto' : choice === 'any' ? 'required' : choice === 'none' ? 'none' : choice === 'tool' ? { type: 'function', name: body.tool_choice.name } : 'auto',
     parallel_tool_calls: !body.tool_choice?.disable_parallel_tool_use,
     ...(sessionKey ? { prompt_cache_key: sessionKey } : {}),
   }
@@ -89,6 +98,9 @@ function saveImage(item: Json): string {
   return file
 }
 
+const cleanUrl = (s: string) => s.replace(/([?&])utm_source=openai(&?)/g, (_, a: string, b: string) => (b ? a : ''))
+const MAX_LINKS = 10
+
 export class ResponsesTranslator {
   private started = false
   private open = new Map<number, { idx: number; kind: 'text' | 'tool'; args: boolean }>() // output_index upstream -> blok
@@ -96,14 +108,52 @@ export class ResponsesTranslator {
   private usage: Json = {}
   private calls = 0
   private incomplete = ''
+  // permintaan pencarian web: judul tautan baru diketahui dari kutipan di akhir jawaban, jadi teks dan hasilnya ditahan sampai end()
+  private web: boolean
+  private text = ''
+  private searches: { id: string; ok: boolean; urls: string[] }[] = []
+  private titles = new Map<string, string>()
   error = ''
   private model: string
   private estimate: number
   readonly id = `msg_${crypto.randomBytes(12).toString('hex')}`
 
-  constructor(model: string, estimate = 0) {
+  constructor(model: string, estimate = 0, web = false) {
     this.model = model
     this.estimate = estimate
+    this.web = web
+  }
+
+  private whole(out: Ev[], content_block: Json, delta?: Json) {
+    const index = this.next++
+    out.push(['content_block_start', { type: 'content_block_start', index, content_block }])
+    if (delta) out.push(['content_block_delta', { type: 'content_block_delta', index, delta }])
+    out.push(['content_block_stop', { type: 'content_block_stop', index }])
+  }
+
+  private searched(out: Ev[], item: Json) {
+    const a = item.action ?? {}
+    if (a.type && a.type !== 'search') return // membuka halaman hasil: bukan pencarian baru
+    const id = `srvtoolu_${crypto.randomBytes(12).toString('hex')}`
+    this.searches.push({ id, ok: item.status !== 'failed', urls: ((a.sources ?? []) as Json[]).map(x => cleanUrl(String(x.url ?? ''))).filter(Boolean) })
+    this.whole(out, { type: 'server_tool_use', id, name: 'web_search', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ query: String(a.query ?? a.queries?.[0] ?? '') }) })
+  }
+
+  // tautan yang dikutip didahulukan karena punya judul; sisanya diberi judul dari alamatnya
+  private results(out: Ev[]) {
+    const used = new Set<string>()
+    this.searches.forEach((x, i) => {
+      const urls = [...x.urls.filter(u => this.titles.has(u)), ...(i === 0 ? [...this.titles.keys()].filter(u => !this.searches.some(y => y.urls.includes(u))) : []), ...x.urls]
+      const links = [...new Set(urls)].filter(u => !used.has(u)).slice(0, MAX_LINKS)
+      for (const u of links) used.add(u)
+      this.whole(out, {
+        type: 'web_search_tool_result', tool_use_id: x.id,
+        content: x.ok
+          ? links.map(url => ({ type: 'web_search_result', url, title: this.titles.get(url) ?? url.replace(/^https?:\/\/(www\.)?/, '').split('?')[0], encrypted_content: '', page_age: null }))
+          : { type: 'web_search_tool_result_error', error_code: 'unavailable' },
+      })
+    })
+    if (this.text) this.whole(out, { type: 'text', text: '' }, { type: 'text_delta', text: cleanUrl(this.text) })
   }
 
   private start(out: Ev[]) {
@@ -146,7 +196,8 @@ export class ResponsesTranslator {
         if (e.item?.type === 'function_call') this.block(out, key, 'tool', e.item)
         break
       case 'response.output_text.delta':
-        if (e.delta) out.push(['content_block_delta', { type: 'content_block_delta', index: this.block(out, key, 'text').idx, delta: { type: 'text_delta', text: String(e.delta) } }])
+        if (this.web) this.text += String(e.delta ?? '')
+        else if (e.delta) out.push(['content_block_delta', { type: 'content_block_delta', index: this.block(out, key, 'text').idx, delta: { type: 'text_delta', text: String(e.delta) } }])
         break
       case 'response.function_call_arguments.delta': {
         const b = this.open.get(key)
@@ -162,6 +213,10 @@ export class ResponsesTranslator {
           const b = this.block(out, key, 'tool', item)
           // argumen yang tidak datang sebagai potongan dikirim utuh di sini
           if (!b.args && item.arguments) out.push(['content_block_delta', { type: 'content_block_delta', index: b.idx, delta: { type: 'input_json_delta', partial_json: String(item.arguments) } }])
+        } else if (item.type === 'web_search_call') {
+          this.searched(out, item)
+        } else if (this.web && item.type === 'message') {
+          for (const a of ((item.content ?? []) as Json[]).flatMap(c => (c.annotations ?? []) as Json[])) if (a.type === 'url_citation' && a.url) this.titles.set(cleanUrl(String(a.url)), String(a.title || a.url))
         } else if (item.type === 'image_generation_call') {
           let text = 'Gambar gagal dibuat.'
           try {
@@ -193,6 +248,7 @@ export class ResponsesTranslator {
     const out: Ev[] = []
     this.start(out)
     for (const key of [...this.open.keys()]) this.close(out, key)
+    if (this.web) this.results(out)
     const stop = this.calls ? 'tool_use' : this.incomplete === 'max_output_tokens' ? 'max_tokens' : 'end_turn'
     const cached = Number(this.usage.input_tokens_details?.cached_tokens ?? 0)
     out.push(['message_delta', {
@@ -283,7 +339,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       if ([400, 403, 404].includes(up.status) && isModelError(message)) rejectModel(account, model)
       return fail(res, up.status || 502, message)
     }
-    const tr = new ResponsesTranslator(model, Math.ceil(payload.length / 4))
+    const tr = new ResponsesTranslator(model, Math.ceil(payload.length / 4), !!webTool(body))
     const write = (events: Ev[]) => {
       for (const [name, data] of events) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
     }
