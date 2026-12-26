@@ -36,6 +36,7 @@ const PATHS: Record<string, string[]> = {
   shield: ['M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'],
   chat: ['M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'],
   code: ['M8.5 7L3.5 12l5 5', 'M15.5 7l5 5-5 5', 'M13.5 5l-3 14'],
+  history: ['M12 7.5v5l3.2 2'],
   key: ['M14.5 14a5 5 0 1 0-4.6-3.1L3 17.8V21h3.2v-2h2v-2h2l1.6-1.6a5 5 0 0 0 2.7.6z', 'M16.5 8.5h.01'],
   trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'],
   settings: ['M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z'],
@@ -51,7 +52,7 @@ export default function Icon({ name, size = 22, color = C.text, strokeWidth = 1.
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       {(PATHS[name] ?? PATHS.tool).map((d, i) => <Path key={i} d={d} {...common} />)}
-      {name === 'globe' ? <Circle cx={12} cy={12} r={9} {...common} /> : null}
+      {name === 'globe' || name === 'history' ? <Circle cx={12} cy={12} r={9} {...common} /> : null}
       {name === 'eye' ? <Circle cx={12} cy={12} r={3} {...common} /> : null}
       {name === 'search' ? <Circle cx={11} cy={11} r={6} {...common} /> : null}
       {name === 'settings' ? <Circle cx={12} cy={12} r={3} {...common} /> : null}

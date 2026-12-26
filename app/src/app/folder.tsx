@@ -13,7 +13,7 @@ import TerminalSheet from '../components/TerminalSheet'
 import { useClient } from '../lib/client'
 import { drawer } from '../lib/drawer'
 import { shortPath } from '../lib/format'
-import { type Sort, type View as ViewMode, histGo, histLen, openFolder, pushHist, sessionHere, setSide, useHistPos, useSide } from '../lib/side'
+import { type Sort, type View as ViewMode, histGo, histLen, openCode, openFolder, pushHist, sessionHere, setSide, useHistPos, useSide } from '../lib/side'
 import { searchNote, useFolderSearch } from '../lib/useFolderSearch'
 import { C } from '../lib/theme'
 
@@ -66,12 +66,14 @@ export default function FolderScreen() {
   const [viewMenu, setViewMenu] = useState(false)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [term, setTerm] = useState<string | null>(null)
+  const [typing, setTyping] = useState<string | null>(null) // path absolut yang sedang diketik di bilah lokasi
   // dimuat ulang karena tombol muat ulang (bukan karena baru dibuka): status git dibaca ulang
   const seen = useRef(tick)
 
   // folder yang dibuka langsung (dari sidebar atau saat aplikasi dibuka ulang) juga masuk riwayat mundur/maju
   useEffect(() => {
     if (path) pushHist(path)
+    setTyping(null) // eslint-disable-line react-hooks/set-state-in-effect
   }, [path])
 
   // tombol back Android: mundur di riwayat folder, lalu membuka sidebar (tidak keluar aplikasi)
@@ -107,6 +109,18 @@ export default function FolderScreen() {
   const copy = (p: string, msg = 'Path disalin') => {
     void Clipboard.setStringAsync(p)
     c.showToast(msg)
+  }
+  // server menilai path-nya dulu (~ dan symlink diselesaikan); yang salah tetap bisa diperbaiki
+  const goTo = (raw: string) => {
+    const p = raw.trim()
+    if (!p || p === path) return setTyping(null)
+    c.tree(p, prefs.all).then(
+      d => {
+        setTyping(null)
+        openFolder(d.path)
+      },
+      e => c.showToast(errText(e)),
+    )
   }
   const pin = (p: string) => c.addFolder(p).then(l => { setShortcuts(l); c.showToast('Disematkan sebagai pintasan') }, e => c.showToast(errText(e)))
 
@@ -163,20 +177,41 @@ export default function FolderScreen() {
             />
             {search.searching ? <ActivityIndicator size="small" color={C.dim} /> : search.q ? <Pressable hitSlop={8} onPress={() => search.setQ('')} accessibilityLabel="Bersihkan pencarian"><Icon name="close" size={16} color={C.dim} /></Pressable> : null}
           </View>
+        ) : typing !== null ? (
+          <View style={s.search}>
+            <TextInput
+              style={s.searchInput}
+              autoFocus
+              selectTextOnFocus
+              value={typing}
+              onChangeText={setTyping}
+              onSubmitEditing={() => goTo(typing)}
+              submitBehavior="submit"
+              placeholder="/Data_A/project/... atau ~/..."
+              placeholderTextColor={C.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="go"
+              accessibilityLabel="Path absolut folder"
+            />
+            <Pressable hitSlop={8} onPress={() => setTyping(null)} accessibilityLabel="Batal mengetik path"><Icon name="close" size={16} color={C.dim} /></Pressable>
+          </View>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={s.crumbs}>
-            <Icon name="home" size={17} color={C.dim} />
+          // ketuk ikon rumah, folder yang sedang dibuka, atau ruang kosong di bilah untuk melihat dan mengetik path absolut
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={s.crumbs} keyboardShouldPersistTaps="handled">
+            <Pressable hitSlop={6} onPress={() => setTyping(path ?? '')} accessibilityLabel="Ketik path folder"><Icon name="home" size={17} color={C.dim} /></Pressable>
             {parts.length ? parts.map((p, i) => (
               <Fragment key={p.path}>
                 {i ? <Text style={s.sep}>/</Text> : null}
                 {i === parts.length - 1
-                  ? <Text style={s.crumbCur} numberOfLines={1}>{p.label}</Text>
+                  ? <Pressable hitSlop={6} onPress={() => setTyping(path ?? '')}><Text style={s.crumbCur} numberOfLines={1}>{p.label}</Text></Pressable>
                   : <Pressable hitSlop={6} onPress={() => openFolder(p.path)}><Text style={s.crumb} numberOfLines={1}>{p.label}</Text></Pressable>}
               </Fragment>
             )) : <Text style={s.crumbCur}>Folder</Text>}
+            <Pressable style={s.crumbRest} onPress={() => setTyping(path ?? '')} />
           </ScrollView>
         )}
-        <Pressable onPress={() => (search.open ? search.close() : search.show())} hitSlop={6} style={s.hbtn} accessibilityLabel="Cari berkas di folder ini">
+        <Pressable onPress={() => { setTyping(null); if (search.open) search.close(); else search.show() }} hitSlop={6} style={s.hbtn} accessibilityLabel="Cari berkas di folder ini">
           <Icon name={search.open ? 'close' : 'search'} size={21} color={search.open ? C.accent : C.text} />
         </Pressable>
         <Pressable onPress={() => setViewMenu(true)} hitSlop={6} style={s.hbtn} accessibilityLabel="Lainnya"><Icon name="dots" size={21} /></Pressable>
@@ -249,7 +284,9 @@ export default function FolderScreen() {
         {path ? (
           <Group>
             <Row first title="Buka sesi di sini" subtitle={shortPath(path)} onPress={() => { setViewMenu(false); sessionHere(path) }} />
+            <Row title="Buka sebagai kode" onPress={() => { setViewMenu(false); openCode(path) }} />
             {c.terminalEnabled ? <Row title="Buka terminal di sini" onPress={() => { setViewMenu(false); setTerm(path) }} /> : null}
+            <Row title="Sematkan sebagai pintasan" onPress={() => { setViewMenu(false); void pin(path) }} />
             <Row title="Salin path folder" onPress={() => { setViewMenu(false); copy(path, 'Path folder disalin') }} />
             <Row last title="Muat ulang" onPress={() => { setViewMenu(false); setTick(t => t + 1) }} />
           </Group>
@@ -275,12 +312,14 @@ export default function FolderScreen() {
           <Group>
             {menu.dir ? (
               <>
-                <Row first title="Sematkan sebagai pintasan" subtitle={shortPath(menu.path)} onPress={() => { setMenu(null); pin(menu.path) }} />
+                <Row first title="Buka" subtitle={shortPath(menu.path)} onPress={() => { setMenu(null); openFolder(menu.path) }} />
+                <Row title="Buka sebagai kode" onPress={() => { setMenu(null); openCode(menu.path) }} />
                 <Row title="Buka sesi di sini" onPress={() => { setMenu(null); sessionHere(menu.path) }} />
                 {c.terminalEnabled ? <Row title="Buka terminal di sini" onPress={() => { setMenu(null); setTerm(menu.path) }} /> : null}
+                <Row title="Sematkan sebagai pintasan" onPress={() => { setMenu(null); void pin(menu.path) }} />
               </>
             ) : (
-              <Row first title="Buka" onPress={() => { setMenu(null); setPreview(menu.path) }} />
+              <Row first title="Buka" subtitle={shortPath(menu.path)} onPress={() => { setMenu(null); setPreview(menu.path) }} />
             )}
             <Row last title="Salin path" onPress={() => { setMenu(null); copy(menu.path) }} />
           </Group>
@@ -297,7 +336,8 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: C.bg, paddingHorizontal: 8, paddingBottom: 8, borderBottomColor: C.border, borderBottomWidth: StyleSheet.hairlineWidth },
   hbtn: { padding: 7 },
   off: { opacity: 0.35 },
-  crumbs: { alignItems: 'center', gap: 6, paddingHorizontal: 6 },
+  crumbs: { flexGrow: 1, alignItems: 'center', gap: 6, paddingHorizontal: 6 },
+  crumbRest: { flex: 1, minWidth: 12, alignSelf: 'stretch' },
   crumb: { color: C.dim, fontSize: 14, maxWidth: 180 },
   crumbCur: { color: C.text, fontSize: 14, fontWeight: '700', maxWidth: 220 },
   sep: { color: C.faint, fontSize: 14 },

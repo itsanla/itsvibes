@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { CredGroup, CredSync, DriveFolder, GoogleStatus } from '../../../shared/protocol'
@@ -12,7 +12,7 @@ import { drawer } from '../lib/drawer'
 import { setSide } from '../lib/side'
 import { C, mono } from '../lib/theme'
 import { groupCode, useTotp, useTotpFeed } from '../lib/totp'
-import { DEFAULT_TYPE, PRESETS, TOTP_TYPE, TYPES, setCreds, setRevealed, typeOf, useCreds, varName } from '../web/creds'
+import { DEFAULT_TYPE, PRESETS, TOTP_TYPE, TYPES, cleanType, extraTypes, setCreds, setRevealed, typeOf, useCreds, varName } from '../web/creds'
 
 // Halaman Cred di HP (pasangan web/CredView): formulir satu grup (?g=, ?new=1), daftar kode TOTP (?totp=1), semua kredensial
 // sekaligus (?all=1), dan pengaturan sinkron spreadsheet (?settings=1). Nilai tersimpan baru dikirim ke HP lewat Tampilkan, setelah
@@ -250,6 +250,7 @@ function CredForm({ group, initialType }: { group?: CredGroup; initialType?: str
   const [busy, setBusy] = useState(false)
   const [sure, setSure] = useState(false)
   const [picking, setPicking] = useState(false)
+  const [newType, setNewType] = useState('')
   const g = group?.name
 
   const preset = (p: (typeof PRESETS)[number]) => {
@@ -261,7 +262,7 @@ function CredForm({ group, initialType }: { group?: CredGroup; initialType?: str
   const clean = name.trim().toLowerCase()
   const used = rows.filter(r => r.key.trim())
   const ready = !!clean && used.length > 0 && used.every(r => r.had || r.value !== '')
-  const types = [...new Set([...TYPES, ...(list ?? []).map(x => typeOf(x.type))])]
+  const types = [...new Set([...TYPES, ...extraTypes(), ...(list ?? []).map(x => typeOf(x.type))])]
 
   const save = () => {
     setBusy(true)
@@ -363,12 +364,18 @@ function CredForm({ group, initialType }: { group?: CredGroup; initialType?: str
           <View style={s.chips}>
             {vars.map(v => <Pressable key={v} style={s.chip} onPress={() => copy(`$${v}`)}><Text style={[s.chipText, { fontFamily: mono }]}>${v}</Text></Pressable>)}
           </View>
+          <Text style={s.hint}>Sebut saja tugasnya, misalnya &quot;cek COA saya di Odoo&quot;. Agen mencari nama variabel lewat itsvibes cred list lalu menjalankan:</Text>
+          <Text selectable style={s.codeBox}>{`itsvibes cred run -- <perintah>\nitsvibes cred run --use=${clean || 'grup'} 'curl -s "$${vars[0]}/..."'`}</Text>
         </View>
       ) : null}
       <Sheet visible={picking} onClose={() => setPicking(false)} title="Jenis">
         <Group>
           {types.map((t, i) => <Row key={t} first={i === 0} last={i === types.length - 1} title={t} selected={t === type} onPress={() => { setType(t); setPicking(false) }} />)}
         </Group>
+        <TextInput style={s.sheetInput} value={newType} onChangeText={setNewType} maxLength={24} autoCorrect={false} placeholder="Atau ketik jenis baru" placeholderTextColor={C.faint} />
+        <Pressable style={[s.btn, !cleanType(newType) && s.off]} disabled={!cleanType(newType)} onPress={() => { setType(cleanType(newType)); setNewType(''); setPicking(false) }}>
+          <Text style={s.btnText}>Pakai jenis ini</Text>
+        </Pressable>
       </Sheet>
     </View>
   )
@@ -391,8 +398,11 @@ function SyncSettings() {
     void loadGs()
     c.credSync().then(setSync, e => setErr(errText(e)))
   }, [c, loadGs])
-  // kembali dari login Google di browser: status dibaca ulang
-  useFocusEffect(useCallback(() => void loadGs(), [loadGs]))
+  // kembali dari login Google di browser (aplikasi aktif lagi): status dibaca ulang
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', x => x === 'active' && void loadGs())
+    return () => sub.remove()
+  }, [loadGs])
   useEffect(() => {
     if (!sync?.running) return
     const t = setTimeout(() => c.credSync().then(setSync, () => {}), 2000)
@@ -413,6 +423,23 @@ function SyncSettings() {
         setBusy(false)
       },
     )
+  }
+  const upload = async () => {
+    setErr('')
+    try {
+      const DocumentPicker = await import('expo-document-picker')
+      const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true })
+      if (res.canceled) return
+      const f = res.assets[0]
+      if ((f.size ?? 0) > 8000) throw new Error('Berkas terlalu besar untuk client OAuth. Pastikan ini berkas client_secret_*.json')
+      setBusy(true)
+      setPaste(false)
+      setGs(await c.googleClient(await (await fetch(f.uri)).text()))
+      c.showToast('Berkas client tersimpan di Bima')
+    } catch (e) {
+      setErr(errText(e))
+    }
+    setBusy(false)
   }
   const connect = () => {
     setErr('')
@@ -442,11 +469,17 @@ function SyncSettings() {
       <View style={s.listBox}>
         <View style={s.globalRow}>
           <Text style={[s.globalVal, { color: C.text }]} numberOfLines={2}>
-            {!gs ? 'Memeriksa…' : gs.connected ? `Terhubung${gs.email ? ` sebagai ${gs.email}` : ''}` : gs.client ? 'Belum terhubung' : 'Berkas client OAuth belum diunggah (unggah lewat web)'}
+            {!gs ? 'Memeriksa…' : gs.connected ? `Terhubung${gs.email ? ` sebagai ${gs.email}` : ''}` : gs.client ? 'Belum terhubung' : 'Unggah dulu berkas client OAuth (client_secret_*.json)'}
           </Text>
-          {gs?.client ? <Pressable style={s.mini} onPress={connect}><Text style={s.miniText}>{gs.connected ? 'Hubungkan ulang' : 'Hubungkan'}</Text></Pressable> : null}
+        </View>
+        <View style={s.globalRow}>
+          <Pressable style={[s.mini, busy && s.off]} disabled={busy} onPress={() => void upload()}><Text style={s.miniText}>{gs?.client ? 'Ganti berkas client' : 'Unggah berkas client'}</Text></Pressable>
+          {gs?.client ? <Pressable style={[s.mini, busy && s.off]} disabled={busy} onPress={connect}><Text style={s.miniText}>{gs.connected ? 'Hubungkan ulang' : 'Hubungkan'}</Text></Pressable> : null}
         </View>
       </View>
+      {gs?.client && !gs.auto ? (
+        <Text style={s.hint}>Berkas ini client jenis Desktop, jadi Google mengembalikan login ke {gs.redirect ?? 'http://localhost'}, bukan ke itsvibes. Supaya cukup dua ketukan, buat OAuth client jenis Web application dengan Authorized redirect URI {c.url}/google/callback, lalu unggah berkasnya.</Text>
+      ) : null}
       {gs?.connected && !gs.drive ? <Text style={s.err}>Koneksi ini belum punya izin Drive. Hubungkan ulang dan centang semua izin.</Text> : null}
       {paste ? (
         <>
@@ -571,6 +604,7 @@ const s = StyleSheet.create({
   globalRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 9 },
   globalKey: { color: C.dim, fontSize: 13, fontFamily: mono, width: 110 },
   globalVal: { flex: 1, color: C.text, fontSize: 14, fontFamily: mono },
+  codeBox: { color: C.dim, fontFamily: mono, fontSize: 12, lineHeight: 18, backgroundColor: C.code, borderRadius: 10, padding: 10 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.panel2, borderRadius: 10, paddingHorizontal: 10 },
   searchInput: { flex: 1, color: C.text, fontSize: 15, paddingVertical: 8 },
 })

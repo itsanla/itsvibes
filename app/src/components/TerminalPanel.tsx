@@ -29,6 +29,7 @@ export default function TerminalPanel() {
   const [renaming, setRenaming] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [draft, setDraft] = useState('')
+  const [q, setQ] = useState('')
   useEffect(() => {
     void c.loadTerms()
   }, [c])
@@ -55,9 +56,16 @@ export default function TerminalPanel() {
     if (!menu) return
     const id = menu.id
     close()
-    await c.deleteTerm(id).catch(e => c.showToast(errText(e)))
-    if (id === active) router.replace('/')
+    try {
+      const rest = await c.deleteTerm(id)
+      if (id === active) router.replace(rest[0] ? termUrl(rest[0].id) : '/terminal')
+    } catch (e) {
+      c.showToast(errText(e))
+    }
   }
+
+  const needle = q.trim().toLowerCase()
+  const list = (c.terms ?? []).filter(t => !needle || t.name.toLowerCase().includes(needle) || t.cwd.toLowerCase().includes(needle))
 
   return (
     <View style={{ flex: 1 }}>
@@ -72,8 +80,15 @@ export default function TerminalPanel() {
         </Pressable>
       ) : null}
       {c.terms === null && !c.termsErr ? <Text style={s.note}>Memuat…</Text> : null}
+      <View style={s.search}>
+        <Icon name="search" size={16} color={C.dim} />
+        <TextInput style={s.searchInput} value={q} onChangeText={setQ} placeholder="Cari terminal atau folder" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} />
+        {q ? <Pressable hitSlop={8} onPress={() => setQ('')} accessibilityLabel="Bersihkan pencarian"><Icon name="close" size={15} color={C.dim} /></Pressable> : null}
+      </View>
       <FlatList
-        data={c.terms ?? []}
+        data={list}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={needle && c.terms ? <Text style={s.note}>Tidak ada terminal yang cocok.</Text> : undefined}
         keyExtractor={t => t.id}
         renderItem={({ item: t }) => (
           <Pressable
@@ -120,6 +135,8 @@ const s = StyleSheet.create({
   newBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginHorizontal: 12, marginBottom: 10, backgroundColor: C.accent, borderRadius: 12, paddingVertical: 11 },
   newText: { color: C.bg, fontWeight: '800', fontSize: 15 },
   newSub: { color: C.bg, opacity: 0.7, fontSize: 13 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 12, marginBottom: 6, backgroundColor: C.bg, borderRadius: 10, paddingHorizontal: 10 },
+  searchInput: { flex: 1, color: C.text, fontSize: 14, paddingVertical: 8 },
   note: { color: C.dim, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 8, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 10 },
   on: { backgroundColor: C.panel2 },

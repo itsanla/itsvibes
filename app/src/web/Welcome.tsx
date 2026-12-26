@@ -5,12 +5,12 @@ import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
 import { modelsFor } from '../lib/models'
 import { recordPrompt } from '../lib/promptHistory'
+import { useSendGuard } from '../lib/useSendGuard'
 import Composer from './Composer'
 import SessionTools from './SessionTools'
 import { I, Popover, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
-import { useSendGuard } from './useSendGuard'
 
 // Layar awal dan "Sesi baru": kolom ketik besar di tengah, folder kerja bawaan ~ (home Bima) bisa diganti
 export default function Welcome({ initialCwd }: { initialCwd?: string }) {

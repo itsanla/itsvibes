@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard'
 import { router, useGlobalSearchParams } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -6,14 +7,16 @@ import { useClient } from '../lib/client'
 import { drawer } from '../lib/drawer'
 import { shortPath } from '../lib/format'
 import { codeUrl } from '../lib/projects'
-import { leaveCode, useSide } from '../lib/side'
+import { leaveCode, openFolder, sessionHere, setSide, useSide } from '../lib/side'
 import { C } from '../lib/theme'
 import { errText } from './FolderPanel'
 import GitMark from './GitMark'
 import Icon from './Icon'
+import Sheet, { Group, Row } from './Sheet'
+import TerminalSheet from './TerminalSheet'
 
 // Mode Kode di sidebar HP, pasangan CodePanel versi web: pohon berkas project. Isi berkas tampil di layar Kode (app/code.tsx).
-// Satu folder dimuat saat dibuka; berkas yang dipilih ada di ?file=.
+// Satu folder dimuat saat dibuka; berkas yang dipilih ada di ?file=. Tahan satu baris untuk menunya.
 
 type Node = TreeListing | string // string = pesan galat
 
@@ -27,6 +30,8 @@ export default function CodePanel() {
   const [tick, setTick] = useState(0)
   const [nodes, setNodes] = useState<Record<string, Node>>({})
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const [menu, setMenu] = useState<{ path: string; dir: boolean } | null>(null)
+  const [term, setTerm] = useState<string | null>(null)
   const asked = useRef(new Set<string>()) // folder yang sudah diminta pada muatan ini, supaya tidak diminta dua kali
   const seen = useRef(tick)
 
@@ -102,6 +107,7 @@ export default function CodePanel() {
               <Pressable
                 style={({ pressed }) => [s.row, { paddingLeft: 8 + depth * 16 }, !e.dir && file === p && s.rowActive, pressed && { backgroundColor: C.panel2 }, e.hidden && { opacity: 0.5 }]}
                 onPress={() => (e.dir ? toggle(p) : openFile(p))}
+                onLongPress={() => setMenu({ path: p, dir: e.dir })}
               >
                 <View style={s.chev}>{e.dir ? <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={15} color={C.dim} /> : null}</View>
                 <Icon name={e.dir ? 'folder' : 'file'} size={16} color={e.dir ? C.accent : C.dim} />
@@ -146,6 +152,25 @@ export default function CodePanel() {
       >
         {rows(root, 0)}
       </ScrollView>
+      <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu?.path.split('/').pop() ?? ''}>
+        {menu ? (
+          <Group>
+            <Row
+              first title={menu.dir ? (open.has(menu.path) ? 'Tutup folder' : 'Buka folder') : 'Buka'} subtitle={shortPath(menu.path)}
+              onPress={() => { setMenu(null); if (menu.dir) toggle(menu.path); else openFile(menu.path) }}
+            />
+            {menu.dir ? (
+              <>
+                <Row title="Lihat di Folder" onPress={() => { setMenu(null); setSide({ mode: 'folder' }); openFolder(menu.path) }} />
+                <Row title="Buka sesi di sini" onPress={() => { setMenu(null); sessionHere(menu.path) }} />
+                {c.terminalEnabled ? <Row title="Buka terminal di sini" onPress={() => { setMenu(null); setTerm(menu.path) }} /> : null}
+              </>
+            ) : null}
+            <Row last title="Salin path" onPress={() => { setMenu(null); void Clipboard.setStringAsync(menu.path); c.showToast('Path disalin') }} />
+          </Group>
+        ) : null}
+      </Sheet>
+      {term ? <TerminalSheet cwd={term} onClose={() => setTerm(null)} /> : null}
     </View>
   )
 }

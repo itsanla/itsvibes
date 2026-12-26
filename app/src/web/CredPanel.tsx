@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredConfirm from './CredConfirm'
-import { DEFAULT_TYPE, TOTP_TYPE, TYPES, addExtraType, extraTypes, removeExtraType, setCreds, setRevealed, typeOf, useCreds } from './creds'
+import { DEFAULT_TYPE, TOTP_TYPE, TYPES, addExtraType, cleanType, extraTypes, removeExtraType, setCreds, setRevealed, typeOf, useCreds } from './creds'
 import { I } from './ui'
 
 // Tab Cred di sidebar: menu Settings (koneksi Google dan spreadsheet), lalu grup kredensial dikelompokkan per jenis (PAT, MCP, OAuth,
@@ -160,7 +160,6 @@ export default function CredPanel() {
   const folderGroups = (t: string) => shown.get(t) ?? []
   const folderAll = (t: string) => byType.get(t) ?? []
   const names = (gs: string[]) => (gs.length > 8 ? `${gs.slice(0, 8).join(', ')} dan ${gs.length - 8} lainnya` : gs.join(', '))
-  const cleanType = (s: string) => s.replace(/[[\]*?:/\\']/g, '').trim().slice(0, 24)
   const addFolder = () => {
     const name = cleanType(addName)
     if (!name) return setAddErr('Nama folder kosong')

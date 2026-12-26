@@ -2,8 +2,8 @@ import { isValidElement, memo, type ReactNode, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
-import { isCodePath, isFilePath, splitPaths } from '../lib/filepaths'
-import { FileChip, InlineImage, Linkified, isGenerated } from './FileLinks'
+import { isCodePath, isFilePath, isGenerated, splitPaths } from '../lib/filepaths'
+import { FileChip, InlineImage, Linkified } from './FileLinks'
 import { I, copyText } from './ui'
 
 function textOf(node: ReactNode): string {

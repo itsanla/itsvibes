@@ -61,7 +61,7 @@ update aplikasi harus ditandatangani keystore yang sama, jadi jangan sampai hila
 
 ## Versi web (desktop)
 
-Web khusus desktop: pola kerjanya desktop memakai web, HP memakai aplikasi Android. Kode yang sama (Expo,
+Web khusus desktop: pola kerjanya desktop memakai web, HP memakai aplikasi Android. Fitur baru dibuat di keduanya. Kode yang sama (Expo,
 `expo export -p web`) tetapi antarmukanya terpisah lewat berkas `*.web.tsx` (rute) dan `app/src/web/` (komponen DOM
 murni + CSS), sehingga aplikasi Android tidak tersentuh. Logika bersama ada di `src/lib/` (client, protokol, grup tool).
 
@@ -130,7 +130,7 @@ Dipilih dari panel Penggunaan atau Pengaturan, berlaku untuk seluruh server:
 - Grok (xAI): yang menjalankan agen tetap Claude Code, sesinya tetap JSONL Claude di `~/.claude`. Tanpa Grok CLI: itsvibes login sendiri ke xAI (device code, `xai.ts`, token di `accounts/<id>/grok-auth.json`, diperpanjang otomatis) dan Claude Code diarahkan ke penerjemah lokal `127.0.0.1:6713` (`grokproxy.ts`, Anthropic Messages ke OpenAI chat completions, dikunci rahasia per proses) yang meneruskan ke proxy chat xAI. Kuota paket (persen pemakaian dan waktu reset, mingguan) dibaca dari `GET /v1/billing?format=credits` di proxy chat xAI (`xaiPlan` di `xai.ts`; bukan API resmi, bentuknya bisa berubah); tanpa tingkat upaya. Identitas klien yang dikirim ke xAI meniru Grok CLI (client id publik dan header `x-grok-*`); kalau xAI menaikkan versi minimum, ubah `ITSVIBES_XAI_CLIENT_VERSION`.
 - GPT (ChatGPT): polanya sama dengan Grok, tanpa Codex CLI. itsvibes login sendiri (device code, `openai.ts`, token di `accounts/<id>/gpt-auth.json`) dan Claude Code diarahkan ke `127.0.0.1:6712` (`gptproxy.ts`, Anthropic Messages ke OpenAI Responses). Login kode perangkat harus diaktifkan di pengaturan keamanan ChatGPT.
 - Daftar model tidak pernah ditulis di kode. `modelregistry.ts` membacanya dari provider tiap akun: saat akun berubah, saat pemilih model dibuka (daftar lebih tua dari 10 menit), saat provider menolak model, dan tiap jam. Hasil terakhir yang berhasil disimpan di `state/model-registry.json`. Model bawaan = pilihan terakhir pengguna di sumber itu, lalu urutan provider. Model Claude yang belum dikenal Claude Code dipetakan lewat `modelPicker`/`behavesAs` memakai `state/claude-catalog.json`, yang harus dibaca dari proses tanpa pemetaan.
-- Tombol "Restart server" di kiri bawah web memanggil `POST /api/restart` (`restart.ts`), hanya berlaku untuk proses utama `itsvibes.service`.
+- Tombol "Restart server" di kiri bawah sidebar (web dan Android) memanggil `POST /api/restart` (`restart.ts`), hanya berlaku untuk proses utama `itsvibes.service`.
 - Merapi: gateway berformat Anthropic. Key di `~/.itsvibes/config/merapi.env` (`ITSVIBES_MERAPI_KEY=...`, mode 600), tidak pernah di repo.
 
 ## Kredensial untuk agen (tab Cred)
@@ -165,7 +165,7 @@ Dua pihak memakainya:
 
 - Claude, lewat Playwright MCP (`@playwright/mcp`, `--cdp-endpoint`) yang otomatis terpasang di setiap sesi sebagai server `browser`.
 - Aan, lewat halaman `/browser` (WebSocket `/ws/browser`): frame JPEG dari screencast CDP, klik, ketik, scroll, tab, dan kolom alamat.
-  Kartu "Browser" di halaman sesi menampilkan pratinjau selagi Claude memakainya dan membuka `/browser` di tab baru.
+  Tombol "Browser aktif" di sesi muncul selagi Claude memakainya: di web membuka drawer (bisa ditampilkan menyeluruh), di Android layar penuh.
 
 Port CDP (`9333`) hanya di localhost. Chromium berjalan dengan `--no-sandbox` karena sandbox ditolak sistem (namespace pengguna);
 `ITSVIBES_BROWSER=0` mematikan seluruh fitur. Aplikasi Android membuka halaman `/browser` yang sama di WebView layar penuh

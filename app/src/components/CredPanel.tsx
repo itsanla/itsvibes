@@ -1,11 +1,11 @@
 import { router, useGlobalSearchParams, usePathname } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { drawer } from '../lib/drawer'
 import { C } from '../lib/theme'
-import { DEFAULT_TYPE, TOTP_TYPE, TYPES, setCreds, setRevealed, typeOf, useCreds } from '../web/creds'
+import { DEFAULT_TYPE, TOTP_TYPE, TYPES, addExtraType, cleanType, extraTypes, removeExtraType, setCreds, setRevealed, typeOf, useCreds } from '../web/creds'
 import Icon from './Icon'
 import Sheet, { Group, Row, SectionLabel } from './Sheet'
 
@@ -22,7 +22,8 @@ export function openCred(href: Href) {
   router.replace(href)
 }
 
-interface Menu { groups: string[]; title: string; step: 'menu' | 'move' | 'delete' }
+// 'empty': folder buatan sendiri yang masih kosong, hanya bisa dihapus dari daftar
+interface Menu { groups: string[]; title: string; step: 'menu' | 'move' | 'delete' | 'empty' }
 
 export default function CredPanel() {
   const c = useClient()
@@ -36,11 +37,20 @@ export default function CredPanel() {
   const [pw, setPw] = useState('')
   const [newType, setNewType] = useState('')
   const [menuErr, setMenuErr] = useState('')
+  const [extra, setExtra] = useState<string[]>(() => extraTypes())
+  const [adding, setAdding] = useState(false)
+  const [folderName, setFolderName] = useState('')
+  const [isSet, setIsSet] = useState<boolean | null>(null) // password halaman Cred sudah ada?
+  const [pw2, setPw2] = useState('')
+  const deleting = menu?.step === 'delete'
+  useEffect(() => {
+    if (deleting) c.credLock().then(l => setIsSet(l.set), e => setMenuErr(errText(e)))
+  }, [c, deleting])
   const [busy, setBusy] = useState(false)
 
   if (missing) return <Text style={s.note}>Server Bima belum mengenal halaman Cred. Jalankan systemctl --user restart itsvibes di Bima.</Text>
 
-  const byType = new Map<string, CredGroup[]>((list ? TYPES : []).filter(t => t !== TOTP_TYPE).map(t => [t, []]))
+  const byType = new Map<string, CredGroup[]>((list ? [...TYPES, ...extra] : []).filter(t => t !== TOTP_TYPE).map(t => [t, []]))
   for (const g of list ?? []) {
     if (typeOf(g.type) === TOTP_TYPE) continue
     byType.set(typeOf(g.type), [...(byType.get(typeOf(g.type)) ?? []), g])
@@ -56,11 +66,12 @@ export default function CredPanel() {
     return n
   })
   const totpCount = (list ?? []).filter(g => typeOf(g.type) === TOTP_TYPE).length
-  const allTypes = [...new Set([...TYPES, ...(list ?? []).map(g => typeOf(g.type))])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const allTypes = [...new Set([...TYPES, ...extra, ...(list ?? []).map(g => typeOf(g.type))])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 
   const closeMenu = () => {
     setMenu(null)
     setPw('')
+    setPw2('')
     setNewType('')
     setMenuErr('')
   }
@@ -83,9 +94,12 @@ export default function CredPanel() {
       },
     )
   }
+  const creating = isSet === false
   const remove = (names: string[]) => {
+    if (creating && pw !== pw2) return setMenuErr('Konfirmasi password tidak sama')
     setBusy(true)
-    c.deleteCreds(names, pw).then(
+    setMenuErr('')
+    ;(creating ? c.setCredLock(pw) : Promise.resolve(null)).then(() => c.deleteCreds(names, pw)).then(
       l => {
         setCreds(l)
         setRevealed(null)
@@ -100,6 +114,18 @@ export default function CredPanel() {
         setMenuErr(errText(e))
       },
     )
+  }
+  const addFolder = () => {
+    const name = cleanType(folderName)
+    if (!name) return
+    if ([...byType.keys()].some(t => t.toLowerCase() === name.toLowerCase())) return setMenuErr(`Folder ${name} sudah ada`)
+    addExtraType(name)
+    setExtra(extraTypes())
+    setOpen(o => new Set(o).add(name))
+    setAdding(false)
+    setFolderName('')
+    setMenuErr('')
+    openCred(`/cred?new=1&type=${encodeURIComponent(name)}`)
   }
   const tapGroup = (name: string) => {
     if (!sel) return openCred(`/cred?g=${encodeURIComponent(name)}`)
@@ -122,10 +148,16 @@ export default function CredPanel() {
           <Pressable style={s.mini} onPress={() => setSel(null)}><Text style={s.miniText}>Batal</Text></Pressable>
         </View>
       ) : (
-        <Pressable style={s.newBtn} onPress={() => openCred('/cred?new=1')}>
-          <Icon name="plus" size={18} color={C.bg} />
-          <Text style={s.newText}>Cred baru</Text>
-        </Pressable>
+        <View style={s.newRow}>
+          <Pressable style={s.newBtn} onPress={() => openCred('/cred?new=1')}>
+            <Icon name="plus" size={18} color={C.bg} />
+            <Text style={s.newText}>Cred baru</Text>
+          </Pressable>
+          <Pressable style={s.newFolder} onPress={() => { setMenuErr(''); setAdding(true) }}>
+            <Icon name="folder" size={16} color={C.text} />
+            <Text style={s.newFolderText}>Folder baru</Text>
+          </Pressable>
+        </View>
       )}
       <View style={s.search}>
         <Icon name="search" size={16} color={C.dim} />
@@ -146,7 +178,10 @@ export default function CredPanel() {
               <Pressable
                 style={({ pressed }) => [s.folder, pressed && s.pressed]}
                 onPress={() => toggle(t)}
-                onLongPress={() => gs.length && setMenu({ groups: gs.map(g => g.name), title: `Folder ${t}`, step: 'delete' })}
+                onLongPress={() => {
+                  if (gs.length) setMenu({ groups: gs.map(g => g.name), title: `Folder ${t}`, step: 'delete' })
+                  else if (!byType.get(t)!.length && extra.some(x => x.toLowerCase() === t.toLowerCase())) setMenu({ groups: [], title: t, step: 'empty' })
+                }}
               >
                 <Icon name={isOpen(t) ? 'chevronDown' : 'chevronRight'} size={15} color={C.faint} />
                 <Icon name="folder" size={17} color={C.dim} />
@@ -176,7 +211,7 @@ export default function CredPanel() {
       <Sheet
         visible={!!menu}
         onClose={closeMenu}
-        title={menu?.step === 'move' ? `Pindahkan ${menu.title}` : menu?.step === 'delete' ? `Hapus ${menu.title}?` : menu?.title}
+        title={menu?.step === 'move' ? `Pindahkan ${menu.title}` : menu?.step === 'empty' ? `Hapus folder ${menu.title}?` : menu?.step === 'delete' ? `Hapus ${menu.title}?` : menu?.title}
         onBack={menu && menu.step !== 'menu' && menu.groups.length === 1 && !sel ? () => { setMenu({ ...menu, step: 'menu' }); setMenuErr('') } : undefined}
       >
         {menu?.step === 'menu' ? (
@@ -197,14 +232,26 @@ export default function CredPanel() {
             <Pressable style={[s.btn, (!newType.trim() || busy) && s.off]} disabled={!newType.trim() || busy} onPress={() => moveTo(menu.groups, newType)}><Text style={s.btnText}>Pindahkan</Text></Pressable>
             {menuErr ? <Text style={s.err}>{menuErr}</Text> : null}
           </>
+        ) : menu?.step === 'empty' ? (
+          <Group>
+            <Row first title="Hapus folder kosong" onPress={() => { removeExtraType(menu.title); setExtra(extraTypes()); closeMenu() }} />
+            <Row last title="Batal" onPress={closeMenu} />
+          </Group>
         ) : menu ? (
           <>
-            <Text style={s.warn}>{menu.groups.length > 1 ? `${menu.groups.length} grup (${menu.groups.slice(0, 6).join(', ')}${menu.groups.length > 6 ? ', …' : ''})` : `Grup ${menu.groups[0]}`} dihapus dari Bima beserta nilainya. Masukkan password halaman Cred.</Text>
-            <TextInput style={s.input} value={pw} onChangeText={setPw} secureTextEntry autoFocus placeholder="Password halaman Cred" placeholderTextColor={C.faint} onSubmitEditing={() => pw && remove(menu.groups)} />
-            <Pressable style={[s.btn, { backgroundColor: C.err }, (!pw || busy) && s.off]} disabled={!pw || busy} onPress={() => remove(menu.groups)}><Text style={s.btnText}>{busy ? 'Menghapus…' : 'Hapus'}</Text></Pressable>
+            <Text style={s.warn}>{menu.groups.length > 1 ? `${menu.groups.length} grup (${menu.groups.slice(0, 6).join(', ')}${menu.groups.length > 6 ? ', …' : ''})` : `Grup ${menu.groups[0]}`} dihapus dari Bima beserta nilainya. {isSet === null ? 'Memeriksa…' : creating ? 'Buat password halaman Cred dulu. Password ini yang diminta untuk hapus dan Tampilkan, dan tidak bisa dibaca agen.' : 'Masukkan password halaman Cred.'}</Text>
+            <TextInput style={s.input} value={pw} onChangeText={setPw} secureTextEntry autoFocus placeholder={creating ? 'Password baru (minimal 6 karakter)' : 'Password halaman Cred'} placeholderTextColor={C.faint} onSubmitEditing={() => !creating && isSet && pw && remove(menu.groups)} />
+            {creating ? <TextInput style={s.input} value={pw2} onChangeText={setPw2} secureTextEntry placeholder="Ulangi password" placeholderTextColor={C.faint} /> : null}
+            <Pressable style={[s.btn, { backgroundColor: C.err }, (!pw || busy || isSet === null) && s.off]} disabled={!pw || busy || isSet === null} onPress={() => remove(menu.groups)}><Text style={s.btnText}>{busy ? 'Menghapus…' : 'Hapus'}</Text></Pressable>
             {menuErr ? <Text style={s.err}>{menuErr}</Text> : null}
           </>
         ) : null}
+      </Sheet>
+
+      <Sheet visible={adding} onClose={() => { setAdding(false); setMenuErr('') }} title="Folder baru">
+        <TextInput style={s.input} value={folderName} onChangeText={setFolderName} autoFocus maxLength={24} autoCorrect={false} placeholder="Nama folder, misalnya Odoo" placeholderTextColor={C.faint} onSubmitEditing={addFolder} />
+        {menuErr ? <Text style={[s.err, { marginTop: 0, marginBottom: 10 }]}>{menuErr}</Text> : null}
+        <Pressable style={[s.btn, !cleanType(folderName) && s.off]} disabled={!cleanType(folderName)} onPress={addFolder}><Text style={s.btnText}>Tambah</Text></Pressable>
       </Sheet>
     </View>
   )
@@ -221,7 +268,10 @@ function Item({ icon, label, count, onPress }: { icon: string; label: string; co
 }
 
 const s = StyleSheet.create({
-  newBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginHorizontal: 12, marginBottom: 10, backgroundColor: C.accent, borderRadius: 12, paddingVertical: 11 },
+  newRow: { flexDirection: 'row', gap: 8, marginHorizontal: 12, marginBottom: 10 },
+  newFolder: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderRadius: 12, paddingHorizontal: 12 },
+  newFolderText: { color: C.text, fontSize: 14, fontWeight: '600' },
+  newBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: C.accent, borderRadius: 12, paddingVertical: 11 },
   newText: { color: C.bg, fontWeight: '800', fontSize: 15 },
   selBar: { flexDirection: 'row', alignItems: 'center', gap: 4, marginHorizontal: 12, marginBottom: 10, paddingLeft: 12, borderRadius: 12, backgroundColor: C.panel2, minHeight: 44 },
   selText: { color: C.text, fontWeight: '700' },

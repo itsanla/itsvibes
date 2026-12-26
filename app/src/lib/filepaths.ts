@@ -21,6 +21,9 @@ export const canPreview = (s: string) => new RegExp(`\\.(?:${EXT})$`, 'i').test(
 // gambar ditampilkan langsung; berkas lain (dokumen, kode, teks) lewat penampil /viewer.html
 export const isImage = (s: string) => /\.(png|jpe?g|webp)$/i.test(s)
 
+// gambar buatan GPT (server/src/gptproxy.ts): tampil langsung di percakapan, bukan sebagai tautan
+export const isGenerated = (s: string) => /\/generated\/gpt-[\w-]+\.(?:png|jpeg|webp)$/.test(s)
+
 export type PathPart = string | { path: string }
 
 export function splitPaths(text: string): PathPart[] {
@@ -35,14 +38,17 @@ export function splitPaths(text: string): PathPart[] {
   return out
 }
 
-// teks markdown: path (di teks, kode inline, atau tautan) menjadi tautan ivfile:, kecuali di dalam blok kode berpagar
-const SCAN = new RegExp(`(\\[[^\\]\\n]*\\]\\(([^)\\s]*)\\))|(\`([^\`\\n]+)\`)|(${NOT_AFTER}${PATH_SRC})`, 'gi')
+// teks markdown: path (di teks, kode inline, atau tautan) menjadi tautan ivfile:, kecuali di dalam blok kode berpagar.
+// Gambar buatan GPT menjadi gambar markdown, supaya perender menampilkannya langsung
+const SCAN = new RegExp(`(!?\\[[^\\]\\n]*\\]\\(([^)\\s]*)\\))|(\`([^\`\\n]+)\`)|(${NOT_AFTER}${PATH_SRC})`, 'gi')
 export function linkifyMarkdown(md: string): string {
   return md
     .split(/(^```[\s\S]*?^```)/m)
     .map((seg, i) => {
       if (i % 2 === 1) return seg
       return seg.replace(SCAN, (all, link: string | undefined, href: string | undefined, _code, inner: string | undefined, plain: string | undefined) => {
+        const path = href ?? inner ?? plain
+        if (path && isFilePath(path) && isGenerated(path)) return `![Gambar buatan GPT](ivfile:${path})`
         if (link) return href && isFilePath(href) ? link.replace(`(${href})`, `(ivfile:${href})`) : link
         if (inner !== undefined) return isCodePath(inner) ? `[${inner}](<ivfile:${inner}>)` : all
         return plain ? `[${plain}](ivfile:${plain})` : all

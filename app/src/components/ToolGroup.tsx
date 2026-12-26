@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useClient } from '../lib/client'
 import type { Tool, ToolResult } from '../lib/group'
@@ -7,10 +7,9 @@ import { duration } from '../lib/format'
 import { useElapsed } from '../lib/useElapsed'
 import { imageRead, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { C, mono } from '../lib/theme'
-import { splitPaths } from '../lib/filepaths'
+import { fenceLines } from '../lib/codeLines'
 import { commandLines, outputLines } from '../lib/termColors'
-import { LinkedText, useOpenFile } from './FileViewer'
-import { CodeLinesText } from './CodeText'
+import { LinkedLines, LinkedText, useOpenFile } from './FileViewer'
 import Icon from './Icon'
 import Sheet from './Sheet'
 
@@ -64,18 +63,29 @@ function DiffBox({ del, add }: { del: string; add: string }) {
   )
 }
 
+// perintah atau masukan, lalu keluarannya; diwarnai dan path-nya bisa diketuk
+function StepDetail({ t, r, failed, pending }: { t: Tool; r?: ToolResult; failed: boolean; pending: boolean }) {
+  const shell = /^(Bash|PowerShell)$/.test(t.name)
+  const text = t.detail ?? t.input
+  const edit = parseEdit(t)
+  const input = useMemo(() => (shell ? commandLines(text) : fenceLines(text, /^\s*[[{]/.test(text) ? 'json' : undefined)), [shell, text])
+  const result = failed ? '' : r?.text ?? ''
+  const output = useMemo(() => (result ? outputLines(result, shell ? text : toolLabel(t)) : null), [result, shell, text, t])
+  return (
+    <>
+      {edit ? <DiffBox del={edit.del} add={edit.add} /> : <Box label={shell ? 'perintah' : 'masukan'} text={text}><LinkedLines lines={input} style={s.code} /></Box>}
+      {r ? <Box label={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed}>{output ? <LinkedLines lines={output} style={s.code} /> : undefined}</Box> : pending ? <Text style={s.wait}>Menunggu keluaran…</Text> : null}
+    </>
+  )
+}
+
 function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean; running: boolean }) {
   const [open, setOpen] = useState(false)
   const k = kindOf(t.name)
   const failed = !!r?.isError
   const pending = !r && running
-  const edit = open ? parseEdit(t) : null
   const image = failed ? null : imageRead(t)
   const openFile = useOpenFile()
-  const shell = /^(Bash|PowerShell)$/.test(t.name)
-  const input = t.detail ?? t.input
-  // teks yang memuat path berkas tetap tampil sebagai tautan yang bisa diketuk
-  const plain = (x: string) => splitPaths(x).length === 1
   const live = useElapsed(pending ? Date.parse(t.ts) : undefined)
   const took = r ? duration(Date.parse(r.ts) - Date.parse(t.ts)) : live
   return (
@@ -92,12 +102,7 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
           {pending ? <ActivityIndicator size="small" color={C.accent} /> : null}
           {took ? <Text style={s.took}>{took}</Text> : null}
         </Pressable>
-        {open ? (
-          <>
-            {edit ? <DiffBox del={edit.del} add={edit.add} /> : <Box label={shell ? 'perintah' : 'masukan'} text={input}>{shell && plain(input) ? <CodeLinesText lines={commandLines(input)} style={s.code} /> : undefined}</Box>}
-            {r ? <Box label={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed}>{r.text && !failed && plain(r.text) ? <CodeLinesText lines={outputLines(r.text, shell ? input : toolLabel(t))} style={s.code} /> : undefined}</Box> : pending ? <Text style={s.wait}>Menunggu keluaran…</Text> : null}
-          </>
-        ) : null}
+        {open ? <StepDetail t={t} r={r} failed={failed} pending={pending} /> : null}
       </View>
     </View>
   )

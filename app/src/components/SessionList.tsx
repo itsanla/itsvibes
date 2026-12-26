@@ -34,6 +34,8 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
   const [q, setQ] = useState('')
   const [picked, setPicked] = useState<Set<string> | null>(null) // null = bukan mode pilih
   const [confirm, setConfirm] = useState(false)
+  const [renaming, setRenaming] = useState<SessionSummary | null>(null)
+  const [draft, setDraft] = useState('')
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return c.sessions
@@ -59,6 +61,13 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
     else next.add(id)
     setPicked(next)
   }
+  const one = picked?.size === 1 ? c.sessions.find(x => picked.has(x.id)) : undefined
+  const saveRename = () => {
+    const t = draft.trim()
+    if (renaming && t && t !== renaming.title) c.rename(renaming.id, t)
+    setRenaming(null)
+    setPicked(null)
+  }
   const free = list.filter(x => !locked(x))
   const allPicked = !!picked && free.length > 0 && picked.size === free.length
 
@@ -77,7 +86,8 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
       {picked ? (
         <View style={s.bulk}>
           <Text style={s.bulkCount}>{picked.size} dipilih</Text>
-          <Pressable hitSlop={8} onPress={() => setPicked(allPicked ? new Set() : new Set(free.map(x => x.id)))}><Text style={s.bulkBtn}>{allPicked ? 'Batal semua' : 'Pilih semua'}</Text></Pressable>
+          {one ? <Pressable hitSlop={8} onPress={() => { setDraft(one.title); setRenaming(one) }}><Text style={s.bulkBtn}>Ubah nama</Text></Pressable> : null}
+          <Pressable hitSlop={8} onPress={() => setPicked(allPicked ? new Set() : new Set(free.map(x => x.id)))}><Text style={s.bulkBtn}>{allPicked ? 'Batal semua' : 'Semua'}</Text></Pressable>
           <Pressable hitSlop={8} disabled={!picked.size} onPress={() => setConfirm(true)}><Text style={[s.bulkBtn, { color: C.err, opacity: picked.size ? 1 : 0.4 }]}>Hapus</Text></Pressable>
           <Pressable hitSlop={8} onPress={() => setPicked(null)}><Text style={s.bulkBtn}>Selesai</Text></Pressable>
         </View>
@@ -117,6 +127,13 @@ export default function SessionList({ activeId, fab }: { activeId?: string; fab?
             }}
           />
           <SheetRow last title="Batal" onPress={() => setConfirm(false)} />
+        </Group>
+      </Sheet>
+      <Sheet visible={!!renaming} onClose={() => setRenaming(null)} title="Ubah nama sesi">
+        <TextInput style={s.rename} value={draft} onChangeText={setDraft} autoFocus selectTextOnFocus maxLength={120} returnKeyType="done" onSubmitEditing={saveRename} placeholder="Nama sesi" placeholderTextColor={C.faint} />
+        <Group>
+          <SheetRow first title="Simpan" onPress={saveRename} />
+          <SheetRow last title="Batal" onPress={() => setRenaming(null)} />
         </Group>
       </Sheet>
       {fab && !picked ? (
@@ -162,11 +179,12 @@ function Row({ s: x, active, picked, onToggle, onLong }: {
 }
 
 const s = StyleSheet.create({
-  bulk: { flexDirection: 'row', alignItems: 'center', gap: 16, marginHorizontal: 10, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: C.panel2 },
+  bulk: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 10, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: C.panel2 },
   bulkCount: { color: C.dim, fontSize: 14, flex: 1 },
   bulkBtn: { color: C.text, fontSize: 14, fontWeight: '600' },
   check: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' },
   checkOn: { backgroundColor: C.accent, borderColor: C.accent },
+  rename: { color: C.text, fontSize: 16, backgroundColor: C.panel2, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, marginHorizontal: 6, marginBottom: 14 },
   confirm: { color: C.dim, fontSize: 14, lineHeight: 20, marginBottom: 14, marginHorizontal: 6 },
   danger: { color: C.err, fontSize: 17 },
   group: { color: C.faint, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },

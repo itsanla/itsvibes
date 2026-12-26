@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 
-// Pengaman kirim: teks tidak dihapus sebelum server mengonfirmasi, error tampil jelas di atas kolom ketik, dan kirim ulang
+// Pengaman kirim (web dan HP): teks tidak dihapus sebelum server mengonfirmasi, error tampil jelas di atas kolom ketik, dan kirim ulang
 // memakai ref yang sama selama isinya tidak berubah (server tidak menjalankan pesan yang sama dua kali).
 export function useSendGuard() {
   const [error, setError] = useState<string | null>(null)
@@ -14,7 +14,7 @@ export function useSendGuard() {
       await fn(last.current.ref)
       last.current = undefined
     } catch (e) {
-      setError(`${e instanceof Error ? e.message : String(e)} Teks Anda masih tersimpan di kolom ketik, tekan Enter untuk mencoba lagi.`)
+      setError(`${e instanceof Error ? e.message : String(e)} Teks Anda masih tersimpan di kolom ketik, kirim sekali lagi untuk mencoba ulang.`)
     } finally {
       setSending(false)
     }

@@ -1,12 +1,12 @@
 import { memo, type ReactNode, useMemo } from 'react'
-import { Dimensions, Pressable, ScrollView, Text, type TextStyle, View, type ViewStyle } from 'react-native'
+import { Dimensions, type ImageStyle, Pressable, ScrollView, Text, type TextStyle, View, type ViewStyle } from 'react-native'
 import { Renderer, useMarkdown } from 'react-native-marked'
 import { type Line, fenceLines } from '../lib/codeLines'
 import { linkifyMarkdown } from '../lib/filepaths'
 import { splitMatch } from '../lib/search'
 import { C } from '../lib/theme'
 import { CodeLinesText } from './CodeText'
-import { useOpenFile } from './FileViewer'
+import { InlineImage, useOpenFile } from './FileViewer'
 
 const MARK: TextStyle = { backgroundColor: '#e8a058', color: '#1a1a1a' }
 const THEME = { colors: { text: C.text, link: C.link, code: C.code, border: C.border } }
@@ -95,6 +95,11 @@ class FileRenderer extends Renderer {
       </View>
     )
     return this.scroller(this.getKey(), [row(header, -1), ...rows.map(row)])
+  }
+  // gambar dari Bima (termasuk buatan GPT) tampil langsung; ketuk untuk pratinjau
+  image(uri: string, alt?: string, style?: ImageStyle, title?: string): ReactNode {
+    if (!uri.startsWith('ivfile:')) return super.image(uri, alt, style, title)
+    return <InlineImage key={this.getKey()} path={uri.slice(7)} />
   }
   link(children: string | ReactNode[], href: string, styles?: TextStyle, title?: string): ReactNode {
     if (!href.startsWith('ivfile:')) return super.link(children, href, styles, title)

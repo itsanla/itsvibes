@@ -24,11 +24,12 @@ export function WorkingRow({ since, waiting }: { since?: number; waiting: boolea
 export default function SessionBadges({ sessionId, browser, shells, agents }: { sessionId: string; browser: boolean; shells: ShellTask[]; agents: AgentInfo[] }) {
   const [open, setOpen] = useState(false)
   const [browserOpen, setBrowserOpen] = useState(false)
-  // sub-agent yang sudah selesai saja tidak memunculkan baris badge (HP)
-  if (!browser && !shells.length && !agents.some(a => a.status === 'running')) return null
+  // sub-agent yang sudah selesai saja tidak memunculkan baris badge (HP). Layar browser yang sedang ditonton tidak ikut tertutup
+  // saat Claude selesai memakainya
+  if (!browser && !browserOpen && !shells.length && !agents.some(a => a.status === 'running')) return null
   return (
     <View style={s.row}>
-      {browser ? (
+      {browser || browserOpen ? (
         <Pressable style={s.badge} onPress={() => setBrowserOpen(true)}>
           <View style={s.dot} />
           <Icon name="globe" size={15} color={C.dim} />

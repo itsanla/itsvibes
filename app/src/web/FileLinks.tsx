@@ -29,7 +29,6 @@ export function FileChip({ path, children }: { path: string; children?: ReactNod
 }
 
 // gambar buatan GPT tampil langsung di percakapan; klik untuk pratinjau
-export const isGenerated = (p: string) => /\/generated\/gpt-[\w-]+\.(?:png|jpeg|webp)$/.test(p)
 export function InlineImage({ path }: { path: string }) {
   const c = useClient()
   const [url, setUrl] = useState('')

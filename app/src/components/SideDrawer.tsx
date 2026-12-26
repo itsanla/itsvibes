@@ -13,6 +13,7 @@ import FolderPanel from './FolderPanel'
 import Icon from './Icon'
 import NotifToggle from './NotifToggle'
 import SessionList from './SessionList'
+import Sheet, { Group, Row } from './Sheet'
 import TerminalPanel from './TerminalPanel'
 
 // empat tab utama: ikon di atas label pendek dengan lebar sama, supaya muat di drawer HP yang sempit
@@ -34,6 +35,7 @@ export default function SideDrawer() {
   const [x] = useState(() => new Animated.Value(-width))
   const [mounted, setMounted] = useState(false)
   const [browser, setBrowser] = useState(false)
+  const [askRestart, setAskRestart] = useState(false)
   const side = useSide()
   const mode = side.mode
   const folderMode = mode !== 'sesi'
@@ -59,9 +61,10 @@ export default function SideDrawer() {
   const fade = x.interpolate({ inputRange: [-width, 0], outputRange: [0, 1] })
   // sesi yang prosesnya hidup, ditandai di tab Sesi selama mode Folder/Kode supaya tidak terlewat
   const live = c.sessions.filter(x => x.pending > 0 || ['running', 'starting', 'waiting', 'idle'].includes(x.status))
-  const asking = live.some(x => x.pending > 0 || x.status === 'waiting')
-  const working = live.some(x => x.status === 'running' || x.status === 'starting')
-  const dot = c.conn === 'online' ? C.ok : c.conn === 'connecting' ? C.warn : C.err
+  const asking = live.filter(x => x.pending > 0 || x.status === 'waiting').length
+  const working = live.filter(x => x.pending === 0 && (x.status === 'running' || x.status === 'starting')).length
+  const dot = c.restarting ? C.warn : c.conn === 'online' ? C.ok : c.conn === 'connecting' ? C.warn : C.err
+  const connText = c.restarting ? 'Memulai ulang…' : c.conn === 'connecting' ? 'Menyambung…' : c.conn === 'unauthorized' ? 'Token tidak berlaku' : 'Terputus'
   const go = (path: '/new' | '/settings') => {
     drawer.close()
     if (path === '/settings') router.push(path)
@@ -114,13 +117,40 @@ export default function SideDrawer() {
               <SessionList activeId={active} />
             </>
           )}
+        <View style={s.foot}>
+          {c.conn === 'online' && !c.restarting ? (
+            <Pressable style={({ pressed }) => [s.restart, pressed && { backgroundColor: C.panel2 }]} onPress={() => setAskRestart(true)} accessibilityLabel="Restart server itsvibes">
+              <View style={[s.dot, { backgroundColor: dot }]} />
+              <Text style={s.footText}>Restart server</Text>
+            </Pressable>
+          ) : (
+            <View style={s.restart}>
+              <View style={[s.dot, { backgroundColor: dot }]} />
+              <Text style={s.footText}>{connText}</Text>
+            </View>
+          )}
+        </View>
       </Animated.View>
+      <Sheet visible={askRestart} onClose={() => setAskRestart(false)} title="Restart server itsvibes?">
+        <Text style={s.ask}>
+          {asking + working ? `${asking + working} sesi sedang bekerja dan akan terhenti. ` : 'Tidak ada sesi yang sedang bekerja. '}
+          Riwayat tetap aman, dan sesi berlanjut saat Anda mengirim pesan berikutnya. Aplikasi tersambung lagi sendiri.
+        </Text>
+        <Group>
+          <Row first title="Restart" onPress={() => { setAskRestart(false); c.restartServer().catch(e => c.showToast(e instanceof Error ? e.message : String(e))) }} />
+          <Row last title="Batal" onPress={() => setAskRestart(false)} />
+        </Group>
+      </Sheet>
       {browser ? <BrowserSheet onClose={() => setBrowser(false)} /> : null}
     </View>
   )
 }
 
 const s = StyleSheet.create({
+  foot: { borderTopColor: C.border, borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 6 },
+  restart: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  footText: { color: C.dim, fontSize: 13 },
+  ask: { color: C.dim, fontSize: 15, lineHeight: 21, marginBottom: 14, marginHorizontal: 4 },
   scrim: { backgroundColor: 'rgba(0,0,0,0.55)' },
   panel: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: C.panel, borderTopRightRadius: 18, borderBottomRightRadius: 18, overflow: 'hidden' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 12 },

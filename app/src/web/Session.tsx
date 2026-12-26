@@ -4,6 +4,7 @@ import { useClient } from '../lib/client'
 import { groupItems } from '../lib/group'
 import { modelsFor } from '../lib/models'
 import { recordPrompt } from '../lib/promptHistory'
+import { useSendGuard } from '../lib/useSendGuard'
 import Composer from './Composer'
 import { FileCwd } from './FileLinks'
 import Markdown from './Markdown'
@@ -17,7 +18,6 @@ import ToolBlock from './ToolBlock'
 import { Dialog, I, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
-import { useSendGuard } from './useSendGuard'
 
 const EMPTY: ChatItem[] = []
 

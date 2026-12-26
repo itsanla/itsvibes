@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { CredGroup, CredReveal } from '../../../shared/protocol'
 import type { client } from '../lib/client'
+import { kv } from '../lib/kv'
 
 // Daftar grup kredensial yang dipakai bersama oleh tab Cred di sidebar dan formulirnya di area utama.
 // Hanya nama grup dan variabel; nilainya tidak pernah sampai ke browser.
@@ -63,23 +64,25 @@ export const typeOf = (t?: string) => (!t || t === 'Lainnya' ? DEFAULT_TYPE : t)
 export const TOTP_TYPE = 'TOTP'
 export const TYPES = ['PAT', 'MCP', 'OAuth', 'SSH', 'TOTP', 'Database', 'Email', DEFAULT_TYPE]
 
-// folder buatan pengguna disimpan di browser: folder baru langsung tampil sebelum ada grup di dalamnya
+// folder buatan pengguna disimpan di perangkat ini: folder baru langsung tampil sebelum ada grup di dalamnya
 const EXTRA_KEY = 'itsvibes.cred-folders'
 export function extraTypes(): string[] {
   try {
-    const d = JSON.parse(localStorage.getItem(EXTRA_KEY) ?? '[]')
+    const d = JSON.parse(kv.get(EXTRA_KEY) ?? '[]')
     return Array.isArray(d) ? d.filter((t): t is string => typeof t === 'string') : []
   } catch {
     return []
   }
 }
+// nama jenis juga jadi nama sheet di spreadsheet, jadi karakter yang ditolak Google Sheets dibuang
+export const cleanType = (s: string) => s.replace(/[[\]*?:/\\']/g, '').trim().slice(0, 24)
 export function addExtraType(t: string) {
   const cur = extraTypes()
   if (cur.some(x => x.toLowerCase() === t.toLowerCase())) return
-  localStorage.setItem(EXTRA_KEY, JSON.stringify([...cur, t]))
+  kv.set(EXTRA_KEY, JSON.stringify([...cur, t]))
 }
 export function removeExtraType(t: string) {
-  localStorage.setItem(EXTRA_KEY, JSON.stringify(extraTypes().filter(x => x.toLowerCase() !== t.toLowerCase())))
+  kv.set(EXTRA_KEY, JSON.stringify(extraTypes().filter(x => x.toLowerCase() !== t.toLowerCase())))
 }
 
 // isian awal untuk grup baru

@@ -1,6 +1,6 @@
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { EffortLevel } from '../../../shared/protocol'
@@ -10,6 +10,8 @@ import { drawer } from '../lib/drawer'
 import Composer from '../components/Composer'
 import ModelSheet, { modelLabel } from '../components/ModelSheet'
 import { modelsFor } from '../lib/models'
+import { recordPrompt } from '../lib/promptHistory'
+import { useSendGuard } from '../lib/useSendGuard'
 import { useClient } from '../lib/client'
 import { COLUMN, useWide } from '../lib/layout'
 import { C } from '../lib/theme'
@@ -29,7 +31,6 @@ export default function NewSession() {
   const [effort, setEffort] = useState<EffortLevel>()
   const [modelOpen, setModelOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
   // ?cwd=: "Buka sesi di sini" dari mode Folder di sidebar
   const params = useLocalSearchParams<{ cwd?: string }>()
   const [cwd, setCwd] = useState<string | undefined>(params.cwd || undefined)
@@ -45,6 +46,10 @@ export default function NewSession() {
   useEffect(() => {
     c.requestModels()
   }, [c])
+  // tiap sumber punya daftar model sendiri: ganti sumber kembali ke model bawaannya
+  const source = c.settings?.source
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setModel(undefined), [source])
   // back Android membuka sidebar, tidak keluar aplikasi (sama seperti di percakapan)
   useFocusEffect(
     useCallback(() => {
@@ -57,18 +62,18 @@ export default function NewSession() {
     }, [wide]),
   )
 
-  const canStart = (!!text.trim() || att.items.length > 0) && !busy
-  const start = async () => {
-    setBusy(true)
-    try {
-      const id = await c.send(text.trim(), { images: att.items, model, effort, cwd })
+  const guard = useSendGuard()
+  const canStart = (!!text.trim() || att.items.length > 0) && !guard.sending
+  const start = () => {
+    if (!canStart) return
+    const t = text.trim()
+    void guard.run(`${t}|${att.items.map(a => a.uri).join()}|${model}|${effort}|${cwd}`, async ref => {
+      const id = await c.send(t, { images: att.items, model, effort, cwd, ref })
+      recordPrompt(t)
       setText('')
       att.clear()
       router.replace(`/session/${id}`)
-    } catch (e) {
-      c.showToast(e instanceof Error ? e.message : String(e))
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -101,6 +106,9 @@ export default function NewSession() {
           value={text}
           onChangeText={setText}
           onSend={start}
+          sending={guard.sending}
+          error={guard.error}
+          onDismissError={guard.clearError}
           busy={false}
           canSend={canStart}
           placeholder="Pesan pertama untuk Claude"
@@ -113,7 +121,6 @@ export default function NewSession() {
           onAttach={att.ask}
           attachBusy={att.busy}
         />
-        {busy ? <ActivityIndicator style={{ marginTop: 10 }} color={C.accent} /> : null}
       </View>
 
       <Sheet visible={pickDir} onClose={() => setPickDir(false)} title="Folder kerja">

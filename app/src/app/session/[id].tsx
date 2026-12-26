@@ -26,8 +26,10 @@ import { COLUMN, useWide } from '../../lib/layout'
 import { MODES, STATUS, liveLine } from '../../lib/format'
 import { modelsFor } from '../../lib/models'
 import { useProjects } from '../../lib/projects'
+import { recordPrompt } from '../../lib/promptHistory'
 import { openCode } from '../../lib/side'
 import { browserActive } from '../../lib/tools'
+import { useSendGuard } from '../../lib/useSendGuard'
 import { C } from '../../lib/theme'
 
 type Tool = Extract<ChatItem, { k: 'tool' }>
@@ -150,16 +152,17 @@ export default function SessionScreen() {
     if (id) c.requestAgents(id)
   }, [c, id, status])
 
-  const canSend = !!text.trim() || att.items.length > 0
+  const guard = useSendGuard()
+  const canSend = (!!text.trim() || att.items.length > 0) && !guard.sending
   const send = () => {
     if (!canSend || !id) return
-    c.send(text.trim(), { sessionId: id, images: att.items }).then(
-      () => {
-        setText('')
-        att.clear()
-      },
-      e => c.showToast(e instanceof Error ? e.message : String(e)),
-    )
+    const t = text.trim()
+    void guard.run(`${t}|${att.items.map(a => a.uri).join()}`, async ref => {
+      await c.send(t, { sessionId: id, images: att.items, ref })
+      recordPrompt(t)
+      setText('')
+      att.clear()
+    })
   }
   const openMenu = () => setMenu(true)
   const [renaming, setRenaming] = useState(false)
@@ -284,6 +287,9 @@ export default function SessionScreen() {
           value={text}
           onChangeText={setText}
           onSend={send}
+          sending={guard.sending}
+          error={guard.error}
+          onDismissError={guard.clearError}
           onStop={() => c.interrupt(id)}
           busy={busy}
           canSend={canSend}

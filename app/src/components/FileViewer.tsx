@@ -1,11 +1,13 @@
-import { type ReactNode, createContext, useContext, useEffect, useState } from 'react'
+import { Fragment, type ReactNode, createContext, useContext, useEffect, useState } from 'react'
 import { ActivityIndicator, Dimensions, Image, Linking, Modal, Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
-import { useClient } from '../lib/client'
+import { client, useClient } from '../lib/client'
+import type { Line } from '../lib/codeLines'
 import { downloadFile } from '../lib/download'
 import { canPreview, isImage, splitPaths } from '../lib/filepaths'
 import { C } from '../lib/theme'
+import { tokStyle } from './CodeText'
 import Icon from './Icon'
 import ImageZoom from './ImageZoom'
 import EditorSheet from './EditorSheet'
@@ -176,7 +178,74 @@ export function LinkedText({ text, style }: { text: string; style?: StyleProp<Te
   )
 }
 
+// potongan berwarna (perintah, keluaran, JSON) dengan path yang tetap bisa diketuk
+export function LinkedLines({ lines, style }: { lines: Line[]; style?: StyleProp<TextStyle> }) {
+  const open = useOpenFile()
+  return (
+    <Text selectable style={style}>
+      {lines.map((l, i) => (
+        <Fragment key={i}>
+          {i ? '\n' : ''}
+          {l.map((t, j) => {
+            const parts = splitPaths(t.text)
+            const body = parts.length === 1 && typeof parts[0] === 'string'
+              ? t.text
+              : parts.map((p, k) => (typeof p === 'string' ? p : <Text key={k} style={s.link} onPress={() => open(p.path)}>{p.path}</Text>))
+            return t.cls || typeof body !== 'string' ? <Text key={j} style={tokStyle(t.cls)}>{body}</Text> : body
+          })}
+        </Fragment>
+      ))}
+    </Text>
+  )
+}
+
+// gambar yang baru ditampilkan disimpan sebentar: daftar percakapan melepas dan memasang ulang barisnya saat digulir
+const images = new Map<string, Promise<string>>()
+function loadImage(path: string): Promise<string> {
+  let p = images.get(path)
+  if (!p) {
+    p = client.fetchFileData(path).then(r => r.uri)
+    p.catch(() => images.delete(path))
+    images.set(path, p)
+    if (images.size > 6) images.delete(images.keys().next().value!)
+  }
+  return p
+}
+
+// gambar di dalam percakapan. Ukurannya selalu angka pasti, karena bisa berada di dalam Text (Android menolak view tanpa ukuran di sana).
+export function InlineImage({ path }: { path: string }) {
+  const open = useOpenFile()
+  const [uri, setUri] = useState('')
+  const [err, setErr] = useState(false)
+  const [ratio, setRatio] = useState(1)
+  useEffect(() => {
+    let dead = false
+    loadImage(path).then(u => !dead && setUri(u), () => !dead && setErr(true))
+    return () => {
+      dead = true
+    }
+  }, [path])
+  if (err) return <Text style={s.link} onPress={() => open(path)}>{path}</Text>
+  const width = Math.min(320, Dimensions.get('window').width - 48)
+  return (
+    <Pressable onPress={() => open(path)} accessibilityLabel="Lihat gambar" style={[s.inline, { width, height: Math.round(width / ratio) }]}>
+      {uri ? (
+        <Image
+          source={{ uri }}
+          style={{ width: '100%', height: '100%' }}
+          resizeMode="contain"
+          onLoad={e => {
+            const size = e.nativeEvent.source
+            if (size?.width && size.height) setRatio(size.width / size.height)
+          }}
+        />
+      ) : <ActivityIndicator color={C.accent} />}
+    </Pressable>
+  )
+}
+
 const s = StyleSheet.create({
+  inline: { borderRadius: 12, overflow: 'hidden', backgroundColor: C.code, justifyContent: 'center', marginVertical: 6 },
   path: { color: C.dim, fontSize: 13, marginBottom: 12 },
   img: { width: '100%', borderRadius: 14, backgroundColor: C.code },
   doc: { borderRadius: 14, overflow: 'hidden', backgroundColor: C.bg },
