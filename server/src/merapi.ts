@@ -1,5 +1,5 @@
 import type { ModelOption, PlanInfo, PlanWindow } from '../../shared/protocol.ts'
-import { MERAPI_BASE, MERAPI_MODEL, merapiKey } from './sources.ts'
+import { MERAPI_BASE, merapiKey } from './sources.ts'
 
 // Kuota dan daftar model gateway Merapi. Keduanya dibaca dengan key milik Aan; isi key tidak pernah dicatat.
 
@@ -28,40 +28,12 @@ export async function merapiPlan(): Promise<PlanInfo | null> {
   return { subscription: 'Merapi', session: daily, weekly: weekly ? [weekly] : [] }
 }
 
-// model yang disarankan Merapi dan sudah terbukti memanggil tool; sisanya masuk "Versi lain"
-const RECOMMENDED: Record<string, string> = {
-  'gemini-3.8-flash-high': 'Rekomendasi Merapi: kuota paling lega, kuat untuk konteks panjang',
-  'gemini-3.7-flash-high': 'Kuota longgar',
-  'gemini-3.6-flash-high': 'Kuota longgar',
-  [MERAPI_MODEL]: 'Model bawaan sumber Merapi',
-}
-const LIMITED = /^(deepseek|kimi|qwen|glm)/
-// bukan model chat: gambar, peninjau kode, dan alias Claude yang ditolak untuk key ini
-const SKIP = /image|embed|codex-auto-review|^claude-/
-
-let cache: { at: number; list: ModelOption[] } | null = null
+// bukan model chat: gambar, embedding, dan peninjau kode
+const SKIP = /image|embed|review/
 
 export async function merapiModels(): Promise<ModelOption[]> {
-  if (cache && Date.now() - cache.at < 600_000) return cache.list
-  const key = merapiKey()
-  if (!key) return []
-  const r = await fetch(`${MERAPI_BASE}/v1/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) })
+  const r = await fetch(`${MERAPI_BASE}/v1/models`, { headers: { authorization: `Bearer ${merapiKey()}` }, signal: AbortSignal.timeout(10_000) })
   if (!r.ok) throw new Error(`Merapi /v1/models HTTP ${r.status}`)
   const ids = ((await r.json()) as { data?: { id: string }[] }).data?.map(m => m.id) ?? []
-  const order = Object.keys(RECOMMENDED)
-  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length)
-  const list: ModelOption[] = ids
-    .filter(id => !SKIP.test(id))
-    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-    .map((id): ModelOption => ({
-      value: id,
-      displayName: id,
-      description: RECOMMENDED[id] ?? (LIMITED.test(id) ? 'Kuota terbatas bulan ini; pakai bila memang perlu' : 'Belum diuji untuk tool call'),
-      supportsEffort: false,
-      source: 'merapi',
-      more: !(id in RECOMMENDED),
-    }))
-  list.unshift({ value: 'default', displayName: 'Default', description: `Model bawaan sumber Merapi (${MERAPI_MODEL})`, supportsEffort: false, source: 'merapi' })
-  cache = { at: Date.now(), list }
-  return list
+  return ids.filter(id => !SKIP.test(id)).sort().map((id): ModelOption => ({ value: id, displayName: id, description: '', supportsEffort: false }))
 }

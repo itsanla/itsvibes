@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ChatItem } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import { fullTime } from '../lib/format'
+import { itemTime } from '../lib/format'
 import { C } from '../lib/theme'
 import ImageZoom from './ImageZoom'
 import Markdown from './Markdown'
@@ -82,7 +82,7 @@ function ChatRow({ item, sessionId, showTimes, mark, onMarkLayout }: { item: Cha
   const toggleTime = useCallback(() => setOwn(v => !v), [])
   const text = 'text' in item ? item.text : ''
   const copyText = useCallback((t?: string) => setCopy(t ?? text), [text])
-  const time = (own || showTimes) && 'ts' in item ? <Text style={[s.time, item.k === 'user' && { textAlign: 'right' }]}>{fullTime(item.ts)}</Text> : null
+  const time = (own || showTimes) && 'ts' in item ? <Text style={[s.time, item.k === 'user' && { textAlign: 'right' }]}>{itemTime(item)}</Text> : null
   switch (item.k) {
     case 'user':
       return (

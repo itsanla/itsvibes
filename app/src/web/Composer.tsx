@@ -1,22 +1,27 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { loadPrompts } from '../lib/promptHistory'
 import { type Attachment, DOC_ACCEPT } from '../lib/images'
 import ModelChip from './ModelChip'
 import { I } from './ui'
 import { useHeldSend } from '../lib/heldSend'
-import type { EffortLevel, ModelOption } from '../../../shared/protocol'
+import type { EffortLevel, ModelOption, SourceId } from '../../../shared/protocol'
 
 // Kolom ketik desktop: textarea yang tumbuh otomatis, lampiran gambar, chip model/upaya, kirim/hentikan.
-// Enter mengirim, Shift+Enter baris baru, Esc menghentikan Claude yang sedang bekerja.
+// Enter mengirim, Shift+Enter baris baru, Esc menghentikan Claude yang sedang bekerja, PgUp/PgDn menelusuri prompt yang pernah dikirim.
 export default function Composer(p: {
   value: string
   onChange: (v: string) => void
   onSend: () => void
   onStop?: () => void
+  sending?: boolean
+  error?: string | null
+  onDismissError?: () => void
   busy: boolean
   canSend: boolean
   placeholder: string
   autoFocus?: boolean
   drag?: boolean
+  source?: SourceId
   models: ModelOption[]
   model?: string
   effort?: EffortLevel
@@ -30,6 +35,17 @@ export default function Composer(p: {
 }) {
   const ta = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
+  // riwayat seperti bash: pos -1 = draf yang sedang diketik (disimpan di `draft` saat mulai menelusuri), 0 = prompt terbaru
+  const hist = useRef({ pos: -1, draft: '' })
+  const recall = (dir: 1 | -1) => {
+    const list = loadPrompts()
+    const h = hist.current
+    const next = Math.min(Math.max(h.pos + dir, -1), list.length - 1)
+    if (next === h.pos || !list.length) return
+    if (h.pos === -1) h.draft = p.value
+    h.pos = next
+    p.onChange(next === -1 ? h.draft : list[list.length - 1 - next])
+  }
   const held = useHeldSend({ attachBusy: p.attachBusy, canSend: p.canSend, busy: p.busy, onSend: p.onSend })
 
   useLayoutEffect(() => {
@@ -51,6 +67,12 @@ export default function Composer(p: {
           ))}
         </div>
       ) : null}
+      {p.error ? (
+        <div className="iv-send-err" role="alert">
+          <span>{p.error}</span>
+          <button onClick={p.onDismissError} aria-label="Tutup pesan"><I n="close" s={12} w={2.4} /></button>
+        </div>
+      ) : null}
       <textarea
         id="iv-composer"
         ref={ta}
@@ -58,9 +80,18 @@ export default function Composer(p: {
         value={p.value}
         placeholder={p.placeholder}
         autoFocus={p.autoFocus}
-        onChange={e => p.onChange(e.target.value)}
+        readOnly={p.sending}
+        onChange={e => {
+          hist.current.pos = -1
+          p.onChange(e.target.value)
+        }}
         onKeyDown={e => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key === 'PageUp' || e.key === 'PageDown') {
+            if (loadPrompts().length) {
+              e.preventDefault()
+              recall(e.key === 'PageUp' ? 1 : -1)
+            }
+          } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             held.trySend()
           } else if (e.key === 'Escape' && p.busy && p.onStop) {
@@ -85,14 +116,14 @@ export default function Composer(p: {
         />
         {/* satu baris yang bisa digeser (Shift + roda mouse); tidak membungkus ke baris baru */}
         <div className="iv-compose-scroll">
-          <ModelChip models={p.models} model={p.model} effort={p.effort} onModel={p.onModel} onEffort={p.onEffort} />
+          <ModelChip source={p.source} models={p.models} model={p.model} effort={p.effort} onModel={p.onModel} onEffort={p.onEffort} />
           {p.extra}
         </div>
         {p.busy && p.onStop ? (
           <button className="iv-send stop" onClick={p.onStop} title="Hentikan (Esc)"><I n="stop" s={14} /></button>
         ) : (
           <button className="iv-send" onClick={held.trySend} disabled={!p.canSend && !p.attachBusy} title={held.waiting ? 'Terkirim setelah lampiran selesai diproses' : 'Kirim (Enter)'}>
-            {held.waiting ? <span className="iv-spin" /> : <I n="send" s={18} w={2.4} />}
+            {held.waiting || p.sending ? <span className="iv-spin" /> : <I n="send" s={18} w={2.4} />}
           </button>
         )}
       </div>

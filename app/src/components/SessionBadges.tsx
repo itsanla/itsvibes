@@ -1,11 +1,24 @@
 import { useEffect, useState } from 'react'
-import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AgentInfo, ShellTask } from '../../../shared/protocol'
 import { C, mono } from '../lib/theme'
+import { useElapsed } from '../lib/useElapsed'
 import AgentBadge from './AgentBadge'
 import BrowserSheet from './BrowserSheet'
 import Icon from './Icon'
 import Sheet from './Sheet'
+
+// baris di bawah percakapan selama respons dikerjakan, dengan lama yang sudah berjalan
+export function WorkingRow({ since, waiting }: { since?: number; waiting: boolean }) {
+  const time = useElapsed(since)
+  return (
+    <View style={s.working}>
+      <ActivityIndicator color={C.accent} size="small" />
+      <Text style={s.workingText}>{waiting ? 'Menunggu jawabanmu…' : 'itsvibes bekerja…'}</Text>
+      {time ? <Text style={s.workingTime}>{time}</Text> : null}
+    </View>
+  )
+}
 
 // Lencana di atas kolom pesan: browser yang sedang dipakai Claude dan shell latar belakang yang masih hidup.
 export default function SessionBadges({ sessionId, browser, shells, agents }: { sessionId: string; browser: boolean; shells: ShellTask[]; agents: AgentInfo[] }) {
@@ -82,6 +95,9 @@ export function CompactBar({ since }: { since: number }) {
 }
 
 const s = StyleSheet.create({
+  working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  workingText: { color: C.dim, fontSize: 13 },
+  workingTime: { color: C.faint, fontSize: 12.5, fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 14, paddingBottom: 6 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.ok },

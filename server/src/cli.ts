@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process'
+import { removeAccount } from './accountadmin.ts'
 import { createPairCode } from './auth.ts'
 import { CLAUDE_BIN } from './config.ts'
 import { LAYOUT_HELP, loadLayout, resetLayout, setLayout } from './credlayout.ts'
 import { CredError, addKeys, credEnv, credHistory, deleteKeys, listCreds, moveKeys, removeGroup, renameGroup, renameKey, scrub, setCredType, undoCred } from './creds.ts'
 import { gatewaySources, importCredentials } from './gateway.ts'
-import { RESERVED_IDS, accountDir, extraAccounts, hasLogin, prepareAccount, saveExtraAccounts, sourceEnv, type AccountType } from './sources.ts'
+import { RESERVED_IDS, accountDir, defaultLabel, extraAccounts, hasLogin, nextId, prepareAccount, saveExtraAccounts, sourceEnv } from './sources.ts'
 import { deviceLogin } from './xai.ts'
 
 // Perintah `itsvibes` di terminal Bima. Server tetap dijalankan systemd lewat src/index.ts.
@@ -49,14 +50,6 @@ function flags(args: string[]) {
   return { named, rest }
 }
 
-function nextId(type: AccountType): string {
-  const used = new Set([...RESERVED_IDS, ...extraAccounts().map(a => a.id)])
-  if (type === 'grok') {
-    for (let n = 1; ; n++) if (!used.has(n === 1 ? 'grok' : `grok${n}`)) return n === 1 ? 'grok' : `grok${n}`
-  }
-  for (let n = 3; ; n++) if (!used.has(`akun${n}`)) return `akun${n}`
-}
-
 async function login(args: string[]) {
   const { named } = flags(args)
   const type = named.get('type')
@@ -67,7 +60,7 @@ async function login(args: string[]) {
   if (RESERVED_IDS.includes(id)) fail(`nama ${id} dipakai sumber bawaan`)
   const existing = list.find(a => a.id === id)
   if (existing && existing.type !== type) fail(`${id} sudah dipakai akun ${existing.type}`)
-  const label = named.get('label') ?? existing?.label ?? (type === 'grok' ? `Grok${id === 'grok' ? '' : ' ' + id.replace(/^grok/, '')}` : `Akun ${id.replace(/^akun/, '') || id}`)
+  const label = named.get('label') ?? existing?.label ?? defaultLabel(type, id)
   console.log(`${existing ? 'Login ulang' : 'Akun baru'}: ${id} (${label}, ${type}), folder ${accountDir(id)}`)
   if (type === 'claude') {
     prepareAccount(id)
@@ -149,9 +142,15 @@ if (group === 'pair') {
 } else if (group === 'auth' && cmd === 'remove') {
   const id = rest[0]
   const list = extraAccounts()
-  if (!id || !list.some(a => a.id === id)) fail(`${id ?? '(kosong)'} bukan akun tambahan. Lihat: itsvibes auth list`)
-  saveExtraAccounts(list.filter(a => a.id !== id))
-  console.log(`${id} dikeluarkan dari daftar. Folder ${accountDir(id)} tetap ada; hapus manual kalau tidak dipakai lagi.`)
+  const entry = list.find(a => a.id === id)
+  if (!entry) fail(`${id ?? '(kosong)'} bukan akun tambahan. Lihat: itsvibes auth list`)
+  if (entry.type === 'gpt') {
+    removeAccount(entry.id)
+    console.log(`Akun ${entry.id} dan kredensial Codex-nya dihapus.`)
+  } else {
+    saveExtraAccounts(list.filter(a => a.id !== id))
+    console.log(`${id} dikeluarkan dari daftar. Folder ${accountDir(id)} tetap ada; hapus manual kalau tidak dipakai lagi.`)
+  }
 } else if (group === 'cred' && cmd === 'list') {
   const all = listCreds()
   if (!all.length) console.log('Belum ada kredensial. Isi lewat tab Cred di itsvibes.')

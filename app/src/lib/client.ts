@@ -4,7 +4,9 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, LoginJob, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
+
+const SEND_LOST = 'Bima tidak menjawab dalam 15 detik, jaringan kemungkinan tidak stabil. Pesan belum pasti terkirim.'
 
 // Satu koneksi WebSocket ke itsvibes-server untuk seluruh aplikasi. Layar membaca state lewat useClient().
 
@@ -19,7 +21,7 @@ export interface Chat {
 
 export interface RunState {
   status: SessionStatus; mode?: PermissionMode; pending: PendingRequest[]; model?: string; effort?: EffortLevel
-  source?: SourceId; shells: ShellTask[]; agents: AgentInfo[]; compactingSince?: number
+  source?: SourceId; shells: ShellTask[]; agents: AgentInfo[]; compactingSince?: number; turnSince?: number
 }
 export interface Usage { context: ContextInfo | null; plan: PlanInfo | null; at: number }
 export type Conn = 'none' | 'connecting' | 'online' | 'offline' | 'unauthorized'
@@ -43,6 +45,8 @@ class Client {
   runs = new Map<string, RunState>()
   chats = new Map<string, Chat>()
   models: ModelOption[] = []
+  modelStatus: Record<SourceId, { at: number | null; error?: string }> = {}
+  restarting = false // server diminta restart, menunggu tersambung lagi
   usage = new Map<string, Usage>() // kunci '' = kuota paket tanpa sesi
   usageLoading = false
   planBy = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang dilihat di panel penggunaan
@@ -61,6 +65,7 @@ class Client {
   private listeners = new Set<() => void>()
   private credListeners = new Set<() => void>()
   private waiters = new Map<string, { resolve: (id: string) => void; reject: (e: Error) => void }>()
+  private acks = new Map<string, () => void>()
   private open = new Set<string>()
   private agentChats = new Map<string, ChatItem[]>() // isi percakapan sub-agent, kunci sessionId/agentId
   private agentLists = new Map<string, AgentInfo[]>() // daftar sub-agent dari disk, untuk sesi yang tidak sedang berjalan
@@ -484,6 +489,50 @@ class Client {
     return (await this.api<{ code: string }>('/api/pair-code', 'POST')).code
   }
 
+  // ---------- akun AI (Pengaturan) ----------
+
+  accountLogin(type: 'claude' | 'grok' | 'gpt', opts: { name?: string; label?: string } = {}) {
+    return this.api<LoginJob>('/api/accounts/login', 'POST', { type, ...opts })
+  }
+  accountLoginStatus(id: string) {
+    return this.api<LoginJob>(`/api/accounts/login/${id}`)
+  }
+  accountLoginCode(id: string, code: string) {
+    return this.api<LoginJob>(`/api/accounts/login/${id}/code`, 'POST', { code })
+  }
+  accountLoginCancel(id: string) {
+    return this.api<{ ok: true }>(`/api/accounts/login/${id}`, 'DELETE')
+  }
+  // nama model yang disediakan sebuah gateway; kosong = gateway tidak punya daftar
+  async accountApiModels(input: { id?: string; baseUrl: string; key: string }): Promise<string[]> {
+    return (await this.api<{ models: string[] }>('/api/accounts/api/models', 'POST', input)).models
+  }
+  accountAddApi(input: { label: string; baseUrl: string; model: string; key: string }) {
+    return this.api<{ id: string }>('/api/accounts/api', 'POST', input)
+  }
+  accountUpdate(id: string, patch: { label?: string; baseUrl?: string; model?: string; key?: string }) {
+    return this.api<{ ok: true }>(`/api/accounts/${id}`, 'PATCH', patch)
+  }
+  accountRestore(id: string) {
+    return this.api<{ ok: true }>(`/api/accounts/${id}/restore`, 'POST', {})
+  }
+  accountRemove(id: string) {
+    return this.api<{ ok: true }>(`/api/accounts/${id}`, 'DELETE')
+  }
+
+  // restart server Bima; sesi yang sedang bekerja ikut berhenti. Tersambung lagi sendiri setelah server hidup.
+  async restartServer() {
+    await this.api<{ ok: true }>('/api/restart', 'POST')
+    this.restarting = true
+    this.retry = 1000
+    this.changed()
+    setTimeout(() => {
+      if (!this.restarting) return
+      this.restarting = false
+      this.changed()
+    }, 90_000)
+  }
+
   // ---------- WebSocket ----------
 
   connect() {
@@ -503,6 +552,10 @@ class Client {
       if (this.ws !== ws) return
       this.conn = 'online'
       this.retry = 1000
+      if (this.restarting) {
+        this.restarting = false
+        this.showToast('Server sudah aktif lagi')
+      }
       this.sendFocus()
       this.raw({ t: 'models' })
       // setelah tersambung ulang: berlangganan lagi dan muat ulang riwayat, supaya tidak ada yang terlewat
@@ -529,7 +582,7 @@ class Client {
         // koneksi ditolak bisa berarti token dicabut: cek lewat HTTP supaya tidak mencoba selamanya
         void this.refreshSessions().finally(() => this.connect())
       }, this.retry)
-      this.retry = Math.min(this.retry * 2, 30_000)
+      this.retry = this.restarting ? 1000 : Math.min(this.retry * 2, 30_000)
     }
     ws.onerror = () => undefined
   }
@@ -556,7 +609,11 @@ class Client {
   }
 
   private addItem(c: Chat, item: ChatItem) {
-    if (c.items.some(i => i.id === item.id)) return
+    if (c.items.some(i => i.id === item.id)) {
+      // pesan penutup dikirim ulang setelah respons selesai, kali ini dengan lamanya
+      if (item.k === 'assistant' && item.took !== undefined) c.items = c.items.map(i => (i.id === item.id ? item : i))
+      return
+    }
     // pesan pengguna dari siaran langsung punya id lain dengan baris JSONL-nya: cocokkan lewat teks
     if (item.k === 'user' && c.items.slice(-6).some(i => i.k === 'user' && i.text === item.text)) return
     c.items = [...c.items, item]
@@ -566,6 +623,7 @@ class Client {
     switch (m.t) {
       case 'models':
         this.models = m.models
+        this.modelStatus = m.status ?? {}
         break
       case 'usage':
         this.usageLoading = false
@@ -615,7 +673,7 @@ class Client {
         const prev = this.runs.get(m.sessionId)
         this.runs.set(m.sessionId, {
           status: m.status, mode: m.mode, pending: m.pending, model: m.model, effort: m.effort,
-          source: m.source, shells: m.shells ?? [], agents: m.agents ?? [], compactingSince: m.compactingSince,
+          source: m.source, shells: m.shells ?? [], agents: m.agents ?? [], compactingSince: m.compactingSince, turnSince: m.turnSince,
         })
         // perbarui lingkar konteks setiap kali Claude selesai satu giliran
         if (m.status === 'idle' && prev?.status !== 'idle' && this.open.has(m.sessionId)) this.requestUsage(m.sessionId)
@@ -651,6 +709,9 @@ class Client {
         break
       case 'creds':
         for (const l of this.credListeners) l()
+        break
+      case 'sent':
+        this.acks.get(m.ref)?.()
         break
       case 'started': {
         const w = this.waiters.get(m.ref)
@@ -740,28 +801,40 @@ class Client {
     }
   }
 
-  // kirim ke sesi yang ada; tanpa sessionId membuat sesi baru dan mengembalikan id-nya
+  // kirim ke sesi yang ada; tanpa sessionId membuat sesi baru dan mengembalikan id-nya.
+  // Berhasil hanya setelah server mengonfirmasi menerima ('sent'); WebSocket yang setengah mati (jaringan buruk) menerima
+  // tulisan tanpa pernah sampai, jadi tanpa konfirmasi ini pesan bisa hilang diam-diam. `ref` yang sama saat kirim ulang
+  // membuat server tidak menjalankan pesan dua kali.
   send(
     text: string,
-    opts: { sessionId?: string; cwd?: string; images?: (ImageAttachment & { doc?: { name: string; path: string } })[]; model?: string; effort?: EffortLevel } = {},
+    opts: { sessionId?: string; cwd?: string; images?: (ImageAttachment & { doc?: { name: string; path: string } })[]; model?: string; effort?: EffortLevel; ref?: string } = {},
   ): Promise<string> {
     const { sessionId, cwd, model, effort } = opts
     const docs = (opts.images ?? []).flatMap(i => (i.doc ? [i.doc] : []))
     if (docs.length) text = `${text}\n\nBerkas terlampir (di server Bima):\n${docs.map(d => `- ${d.path}`).join('\n')}`.trim()
-    const ref = Math.random().toString(36).slice(2)
+    const ref = opts.ref ?? Math.random().toString(36).slice(2)
     const images = opts.images?.filter(i => !i.doc).map(i => ({ mediaType: i.mediaType, data: i.data }))
     if (!this.raw({ t: 'send', ref, sessionId, cwd, text, images: images?.length ? images : undefined, model, effort })) {
-      return Promise.reject(new Error('Belum tersambung ke Bima'))
-    }
-    if (sessionId) {
-      this.open.add(sessionId)
-      return Promise.resolve(sessionId)
+      return Promise.reject(new Error(this.conn === 'offline' ? 'Belum tersambung ke Bima, jaringan sedang terputus.' : 'Belum tersambung ke Bima, masih menyambung.'))
     }
     return new Promise((resolve, reject) => {
-      this.waiters.set(ref, { resolve, reject })
-      setTimeout(() => {
-        if (this.waiters.delete(ref)) reject(new Error('Sesi baru tidak kunjung mulai'))
-      }, 90_000)
+      let timer: ReturnType<typeof setTimeout>
+      const finish = (fn: () => void) => {
+        clearTimeout(timer)
+        this.waiters.delete(ref)
+        this.acks.delete(ref)
+        fn()
+      }
+      this.waiters.set(ref, { resolve: id => finish(() => resolve(id)), reject: e => finish(() => reject(e)) })
+      this.acks.set(ref, () => {
+        this.acks.delete(ref)
+        clearTimeout(timer)
+        if (sessionId) {
+          this.open.add(sessionId)
+          finish(() => resolve(sessionId))
+        } else timer = setTimeout(() => finish(() => reject(new Error('Pesan sudah diterima Bima, tapi sesi baru belum juga mulai. Cek daftar sesi sebelum mengirim ulang.'))), 90_000)
+      })
+      timer = setTimeout(() => finish(() => reject(new Error(SEND_LOST))), 15_000)
     })
   }
 

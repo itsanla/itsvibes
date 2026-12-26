@@ -105,7 +105,7 @@ export default function NewSession() {
           canSend={canStart}
           placeholder="Pesan pertama untuk Claude"
           autoFocus
-          modelText={modelLabel(model, c.models)}
+          modelText={modelLabel(model, modelsFor(c.models, c.settings?.source))}
           effort={effort}
           onOpenModel={() => { c.requestModels(); setModelOpen(true) }}
           attachItems={att.items}
@@ -139,6 +139,7 @@ export default function NewSession() {
       <ModelSheet
         visible={modelOpen}
         onClose={() => setModelOpen(false)}
+        source={c.settings?.source}
         models={modelsFor(c.models, c.settings?.source)}
         model={model}
         effort={effort}

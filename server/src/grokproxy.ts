@@ -1,13 +1,14 @@
 import crypto from 'node:crypto'
 import http from 'node:http'
-import { GROK_DEFAULT_MODEL, GROK_PROXY_PORT, GROK_PROXY_SECRET } from './config.ts'
+import { GROK_PROXY_PORT, GROK_PROXY_SECRET } from './config.ts'
+import { defaultOf, isModelError, modelsOf, rejectModel } from './modelstore.ts'
 import { XAI_CHAT, XaiError, xaiHeaders, xaiModels } from './xai.ts'
 
 // Penerjemah untuk sumber Grok. Claude Code berbicara format Anthropic Messages ke sini (ANTHROPIC_BASE_URL), proxy mengubahnya
 // jadi OpenAI chat completions untuk proxy chat xAI, lalu mengubah jawabannya (stream) kembali. Hanya didengarkan di 127.0.0.1 dan
 // hanya melayani proses yang membawa GROK_PROXY_SECRET, jadi token akun xAI tidak pernah keluar dari server.
 
-type Json = Record<string, any>
+export type Json = Record<string, any>
 
 const textOf = (c: unknown): string =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b?.type === 'text' ? String(b.text ?? '') : b?.type === 'image' ? '[gambar]' : '')).filter(Boolean).join('\n') : ''
@@ -66,7 +67,7 @@ export function toOpenAI(body: Json, model: string): Json {
 
 // ---------- jawaban: OpenAI (stream) -> Anthropic (event) ----------
 
-type Ev = [string, Json]
+export type Ev = [string, Json]
 
 export class Translator {
   private started = false
@@ -174,24 +175,21 @@ export function aggregate(id: string, model: string, events: Ev[]): Json {
   return msg
 }
 
-async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Json> {
+export async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Json> {
   const dec = new TextDecoder()
   let buf = ''
   for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
     buf += dec.decode(chunk, { stream: true })
-    let i: number
-    while ((i = buf.indexOf('\n\n')) >= 0) {
-      const frame = buf.slice(0, i)
-      buf = buf.slice(i + 2)
-      for (const line of frame.split('\n')) {
-        if (!line.startsWith('data:')) continue
-        const data = line.slice(5).trim()
-        if (!data || data === '[DONE]') continue
-        try {
-          yield JSON.parse(data)
-        } catch {
-          // potongan rusak diabaikan
-        }
+    let delimiter: RegExpExecArray | null
+    while ((delimiter = /\r?\n\r?\n/.exec(buf))) {
+      const frame = buf.slice(0, delimiter.index)
+      buf = buf.slice(delimiter.index + delimiter[0].length)
+      const data = frame.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
+      if (!data || data === '[DONE]') continue
+      try {
+        yield JSON.parse(data)
+      } catch {
+        // potongan rusak diabaikan; pemanggil tetap memeriksa event terminal
       }
     }
   }
@@ -199,7 +197,7 @@ async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Json> {
 
 // ---------- server ----------
 
-const errorType = (s: number) => (s === 401 || s === 403 ? 'authentication_error' : s === 429 ? 'rate_limit_error' : s >= 400 && s < 500 ? 'invalid_request_error' : 'api_error')
+export const errorType = (s: number) => (s === 401 || s === 403 ? 'authentication_error' : s === 429 ? 'rate_limit_error' : s >= 400 && s < 500 ? 'invalid_request_error' : 'api_error')
 
 function fail(res: http.ServerResponse, status: number, message: string) {
   if (res.headersSent) return res.end()
@@ -207,7 +205,7 @@ function fail(res: http.ServerResponse, status: number, message: string) {
   res.end(JSON.stringify({ type: 'error', error: { type: errorType(status), message } }))
 }
 
-function readBody(req: http.IncomingMessage): Promise<Json> {
+export function readBody(req: http.IncomingMessage): Promise<Json> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = []
     let size = 0
@@ -229,12 +227,26 @@ function readBody(req: http.IncomingMessage): Promise<Json> {
   })
 }
 
-const authed = (req: http.IncomingMessage) => {
+export const authed = (req: http.IncomingMessage, secret = GROK_PROXY_SECRET) => {
   const given = String(req.headers['x-api-key'] ?? '') || /^Bearer (.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1] || ''
   const a = Buffer.from(given)
-  const b = Buffer.from(GROK_PROXY_SECRET)
+  const b = Buffer.from(secret)
   return a.length === b.length && crypto.timingSafeEqual(a, b)
 }
+
+// Model untuk satu permintaan: yang ada di daftar akun diteruskan apa adanya, nama lain (alias Claude Code, panggilan latar belakang)
+// jatuh ke model bawaan akun. Kosong = daftar akun belum pernah terbaca.
+export const modelFor = (account: string, asked: string) => (modelsOf(account).some(m => m.value === asked) ? asked : defaultOf(account))
+
+// Claude Code memeriksa nama model dengan permintaan satu token saat model diganti. Kalau modelnya memang ada di daftar akun, dijawab
+// di sini tanpa memakai kuota.
+export function isModelCheck(body: Json, account: string): boolean {
+  return body.max_tokens === 1 && !body.stream && modelsOf(account).some(m => m.value === body.model)
+}
+export const modelCheckReply = (model: string): Json => ({
+  id: `msg_${crypto.randomBytes(12).toString('hex')}`, type: 'message', role: 'assistant', model, content: [{ type: 'text', text: 'ok' }],
+  stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
+})
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   const m = /^\/([a-z0-9-]+)\/v1\/(messages\/count_tokens|messages|models)$/.exec(new URL(req.url ?? '/', 'http://x').pathname)
@@ -253,8 +265,12 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ input_tokens: Math.ceil(JSON.stringify(body).length / 4) }))
     }
-    // nama model Claude (alias bawaan Claude Code) jatuh ke model bawaan; nama model Grok diteruskan apa adanya
-    const model = /^grok/i.test(String(body.model)) ? String(body.model) : GROK_DEFAULT_MODEL
+    if (isModelCheck(body, account)) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify(modelCheckReply(String(body.model))))
+    }
+    const model = modelFor(account, String(body.model))
+    if (!model) return fail(res, 503, 'Daftar model akun Grok ini belum terbaca. Coba lagi sebentar.')
     const payload = JSON.stringify(toOpenAI(body, model))
     const ctl = new AbortController()
     res.on('close', () => ctl.abort())
@@ -264,7 +280,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       body: payload,
       signal: ctl.signal,
     })
-    if (!up.ok || !up.body) return fail(res, up.status || 502, (await up.text().catch(() => '')).slice(0, 600) || `xAI menjawab ${up.status}`)
+    if (!up.ok || !up.body) {
+      const message = (await up.text().catch(() => '')).slice(0, 600) || `xAI menjawab ${up.status}`
+      if ([400, 403, 404].includes(up.status) && isModelError(message)) rejectModel(account, model)
+      return fail(res, up.status || 502, message)
+    }
     const tr = new Translator(model, Math.ceil(payload.length / 4))
     const write = (events: Ev[]) => {
       for (const [name, data] of events) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)

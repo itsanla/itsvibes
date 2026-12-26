@@ -66,7 +66,8 @@ export interface TreeSearch { path: string; q: string; entries: TreeSearchHit[];
 
 export type ChatItem =
   | { k: 'user'; id: string; ts: string; text: string; images?: number }
-  | { k: 'assistant'; id: string; ts: string; text: string }
+  // took: lama satu respons (ms) dari pesan pengguna sampai jawaban ini, hanya ada di pesan penutup respons
+  | { k: 'assistant'; id: string; ts: string; text: string; took?: number }
   | { k: 'thinking'; id: string; ts: string; text: string }
   // detail: isi yang enak dibaca saat langkah dibuka (perintah saja, bukan JSON bawaan Claude)
   // added/removed: jumlah baris yang ditambah/dihapus oleh Edit, Write, MultiEdit
@@ -109,8 +110,10 @@ export interface ModelOption {
   description: string
   supportsEffort?: boolean
   efforts?: EffortLevel[]
-  source?: SourceId // model milik gateway tertentu; kosong = model Claude Code biasa
+  source?: SourceId // sumber yang menyediakan model ini
   more?: boolean // tampil di bawah "Versi lain"
+  latest?: boolean // versi terbaru keluarganya: tampil di daftar utama walau namanya nama model lengkap
+  preferred?: boolean // dipakai kalau sesi tidak memilih model (pilihan terakhir pengguna, atau urutan pertama dari provider)
 }
 
 // isi jendela konteks per kategori (sama dengan /context di terminal)
@@ -128,10 +131,21 @@ export interface PlanWindow { label: string; utilization: number | null; resetsA
 export interface PlanInfo { subscription: string | null; session: PlanWindow | null; weekly: PlanWindow[] }
 
 // sumber AI yang dipakai sesi: akun Claude Code perusahaan, akun pribadi, atau gateway Merapi
-export type SourceId = string // 'produk' | 'personal' | 'merapi' atau id akun tambahan (Claude atau Grok)
-export interface SourceInfo { id: SourceId; label: string; ready: boolean; hint: string; type: 'claude' | 'grok' | 'merapi' }
+export type SourceId = string // sumber bawaan atau id akun tambahan
+// builtin: tidak bisa dihapus; baseUrl, model, hasKey: hanya untuk gateway (Merapi dan akun api), isi key tidak pernah dikirim
+export interface SourceInfo {
+  id: SourceId; label: string; ready: boolean; hint: string; type: 'claude' | 'grok' | 'gpt' | 'merapi' | 'api'
+  builtin?: boolean; baseUrl?: string; model?: string; hasKey?: boolean
+}
+
+// login akun baru dari UI: Claude minta kode yang ditempel (url lalu code), Grok cukup menunggu persetujuan di browser (url dan userCode)
+export interface LoginJob {
+  id: string; account: SourceId; type: 'claude' | 'grok' | 'gpt'; label: string
+  status: 'starting' | 'waiting' | 'checking' | 'done' | 'error'
+  url?: string; callbackUrl?: string; userCode?: string; error?: string
+}
 export const COMPACT_WINDOWS = [100_000, 200_000, 500_000, 1_000_000]
-export interface AiSettings { source: SourceId; compactWindow: number; sources: SourceInfo[] }
+export interface AiSettings { source: SourceId; compactWindow: number; sources: SourceInfo[]; hidden?: SourceId[] }
 
 // foto dari HP, sudah diperkecil di HP (sisi terpanjang <= 1568 px), base64 tanpa awalan data:
 export interface ImageAttachment { mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; data: string }
@@ -172,8 +186,10 @@ export type ServerMessage =
       t: 'status'; sessionId: string; status: SessionStatus; mode?: PermissionMode; pending: PendingRequest[]; seq?: number
       model?: string; effort?: EffortLevel
       source?: SourceId; shells?: ShellTask[]; agents?: AgentInfo[]; compactingSince?: number // compactingSince: ms epoch saat compact dimulai, kosong kalau tidak sedang compact
+      turnSince?: number // ms epoch saat respons yang sedang dikerjakan dimulai, kosong kalau menganggur
     }
-  | { t: 'models'; models: ModelOption[] }
+  // status: per sumber, kapan daftarnya terakhir terbaca (ms epoch) dan galat pembacaan terakhir
+  | { t: 'models'; models: ModelOption[]; status?: Record<SourceId, { at: number | null; error?: string }> }
   | { t: 'usage'; sessionId?: string; source?: SourceId; context: ContextInfo | null; plan: PlanInfo | null }
   | { t: 'settings'; settings: AiSettings }
   | { t: 'renamed'; sessionId: string; title: string }
@@ -186,6 +202,7 @@ export type ServerMessage =
   | { t: 'event'; sessionId: string; seq: number; item: ChatItem }
   | { t: 'delta'; sessionId: string; seq: number; text: string }
   | { t: 'resync'; sessionId: string } // event terlewat terlalu banyak: ambil ulang riwayat
+  | { t: 'sent'; ref: string; sessionId?: string } // server menerima pesan 'send' (konfirmasi terima, bukan jawaban Claude)
   | { t: 'started'; ref: string; sessionId: string }
   | { t: 'creds' } // daftar kredensial berubah (mis. lewat `itsvibes cred ...` dari agen): ambil ulang
   | { t: 'notify'; id: string; sessionId: string; title: string; body: string; kind: 'done' | 'request' | 'error' }

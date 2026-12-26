@@ -498,50 +498,112 @@ export function toItems(d: any): ChatItem[] {
   return []
 }
 
-// Dibaca dari belakang per potongan 1 MB sampai cukup item, jadi sesi ratusan MB tetap cepat dibuka
+// Baris JSONL dibaca dari belakang per potongan 1 MB, urutannya di tiap potongan tetap maju. from: offset byte baris pertama potongan
+function* chunksBackward(fd: number, end: number): Generator<{ rows: any[]; from: number }> {
+  let carry = Buffer.alloc(0)
+  while (end > 0) {
+    const start = Math.max(0, end - (1 << 20))
+    const buf = Buffer.alloc(end - start)
+    fs.readSync(fd, buf, 0, buf.length, start)
+    const data = Buffer.concat([buf, carry])
+    let cut = 0
+    end = start
+    if (start > 0) {
+      // baris pertama potongan ini mulai sebelum `start`: simpan untuk digabung dengan potongan sebelumnya.
+      // Kalau potongan tidak punya baris baru sama sekali (baris gambar base64 bisa > 1 MB), simpan semuanya.
+      const nl = buf.indexOf(10)
+      if (nl < 0) {
+        carry = data
+        continue
+      }
+      cut = nl + 1
+    }
+    carry = data.subarray(0, cut)
+    const rows: any[] = []
+    for (const line of data.subarray(cut).toString('utf8').split('\n')) {
+      if (!line.trim()) continue
+      try {
+        rows.push(JSON.parse(line))
+      } catch {
+        continue
+      }
+    }
+    yield { rows, from: start + cut }
+  }
+}
+
+// Batas satu respons: dimulai pesan pengguna (atau notifikasi tugas latar belakang), selesai di pesan Claude tanpa lanjutan tool
+const endsTurn = (d: any) => d.type === 'assistant' && !!d.message?.stop_reason && !['tool_use', 'pause_turn'].includes(d.message.stop_reason)
+const interrupted = (items: ChatItem[]) => items.some(i => i.k === 'user' && i.text.startsWith('[Request interrupted by user'))
+const isPrompt = (items: ChatItem[]) => items.some(i => i.k === 'user')
+const isInput = (d: any, items: ChatItem[]) => d.type === 'user' && !items.some(i => i.k === 'tool_result')
+
+// awal respons yang masih berjalan di offset `end`; dicari paling jauh 16 MB ke belakang
+function turnStart(fd: number, end: number): number | undefined {
+  let next: number | undefined // waktu baris sesudahnya
+  for (const { rows, from } of chunksBackward(fd, end)) {
+    for (const d of rows.reverse()) {
+      if (d.type !== 'user' && d.type !== 'assistant') continue
+      const items = toItems(d)
+      if (endsTurn(d) || interrupted(items)) return next
+      next = Date.parse(d.timestamp)
+      if (isPrompt(items)) return next
+    }
+    if (end - from > 16 << 20) return undefined
+  }
+  return next
+}
+
+// Mengisi `took` di pesan penutup tiap respons. before: pencari awal respons yang dimulai sebelum baris pertama
+function withTook(rows: any[], before: () => number | undefined): ChatItem[] {
+  const out: ChatItem[] = []
+  let start: number | undefined
+  let state: 'unknown' | 'open' | 'ended' = 'unknown'
+  let closing: { id: string; item?: Extract<ChatItem, { k: 'assistant' }> } | undefined
+  for (const d of rows) {
+    const items = toItems(d)
+    out.push(...items)
+    if (d.type !== 'user' && d.type !== 'assistant') continue
+    const at = Date.parse(d.timestamp)
+    if (interrupted(items)) {
+      state = 'ended'
+      closing = undefined
+      continue
+    }
+    const more = closing && d.type === 'assistant' && d.message?.id === closing.id // blok lain dari pesan penutup yang sama
+    if (isPrompt(items) || (state === 'ended' && !more && (d.type === 'assistant' || isInput(d, items)))) {
+      start = at
+      state = 'open'
+      closing = undefined
+    }
+    if (!endsTurn(d)) continue
+    const text = items.findLast(i => i.k === 'assistant')
+    if (state === 'unknown') start = before()
+    state = 'ended'
+    if (!more) closing = { id: String(d.message.id) }
+    if (!text || start === undefined) continue
+    if (closing!.item) delete closing!.item.took
+    text.took = Math.max(0, at - start)
+    closing!.item = text
+  }
+  return out
+}
+
+// Dibaca dari belakang sampai cukup item, jadi sesi ratusan MB tetap cepat dibuka
 export function history(f: SessionFile, before: number | undefined, limit: number): HistoryPage {
   const fd = fs.openSync(f.file, 'r')
   try {
-    let end = Math.min(before ?? f.size, f.size)
-    let carry = Buffer.alloc(0)
-    const collected: ChatItem[][] = []
+    let earliest = Math.min(before ?? f.size, f.size)
+    const collected: any[][] = []
     let count = 0
-    let earliest = end
-    while (end > 0 && count < limit) {
-      const start = Math.max(0, end - (1 << 20))
-      const buf = Buffer.alloc(end - start)
-      fs.readSync(fd, buf, 0, buf.length, start)
-      const data = Buffer.concat([buf, carry])
-      let cut = 0
-      if (start > 0) {
-        // baris pertama potongan ini mulai sebelum `start`: simpan untuk digabung dengan potongan sebelumnya.
-        // Kalau potongan tidak punya baris baru sama sekali (baris gambar base64 bisa > 1 MB), simpan semuanya.
-        const nl = buf.indexOf(10)
-        if (nl < 0) {
-          carry = data
-          end = start
-          continue
-        }
-        cut = nl + 1
-      }
-      carry = data.subarray(0, cut)
-      const lines = data.subarray(cut).toString('utf8').split('\n')
-      const chunkItems: ChatItem[] = []
-      for (const line of lines) {
-        if (!line.trim()) continue
-        try {
-          chunkItems.push(...toItems(JSON.parse(line)))
-        } catch {
-          continue
-        }
-      }
-      collected.unshift(chunkItems)
-      count += chunkItems.length
-      earliest = start + cut
-      end = start
+    for (const { rows, from } of chunksBackward(fd, earliest)) {
+      collected.unshift(rows)
+      count += rows.reduce((n, d) => n + toItems(d).length, 0)
+      earliest = from
+      if (count >= limit) break
     }
     // tidak dipotong ke `limit`: halaman berikutnya mulai dari `earliest`, jadi item yang dipotong akan hilang
-    return { items: collected.flat(), before: earliest > 0 ? earliest : null }
+    return { items: withTook(collected.flat(), () => turnStart(fd, earliest)), before: earliest > 0 ? earliest : null }
   } finally {
     fs.closeSync(fd)
   }
@@ -615,7 +677,9 @@ const FROM_MAX = 3000
 export function historyFrom(f: SessionFile, offset: number): HistoryPage & { cut: boolean } {
   const start = Math.max(0, Math.min(offset, f.size))
   const prev = history(f, start, 12)
-  const items: ChatItem[] = [...prev.items]
+  const rows: any[] = []
+  let count = 0
+  let items: ChatItem[] = []
   let cut = false
   const fd = fs.openSync(f.file, 'r')
   try {
@@ -632,14 +696,17 @@ export function historyFrom(f: SessionFile, offset: number): HistoryPage & { cut
       for (const line of lines) {
         if (!line.trim()) continue
         try {
-          items.push(...toItems(JSON.parse(line)))
+          const d = JSON.parse(line)
+          count += toItems(d).length
+          rows.push(d)
         } catch { /* baris terpotong */ }
-        if (items.length - prev.items.length >= FROM_MAX) {
+        if (count >= FROM_MAX) {
           cut = true
           break
         }
       }
     }
+    items = [...prev.items, ...withTook(rows, () => turnStart(fd, start))]
   } finally {
     fs.closeSync(fd)
   }

@@ -3,7 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { isCodePath, isFilePath, splitPaths } from '../lib/filepaths'
-import { FileChip, Linkified } from './FileLinks'
+import { FileChip, InlineImage, Linkified, isGenerated } from './FileLinks'
 import { I, copyText } from './ui'
 
 function textOf(node: ReactNode): string {
@@ -73,7 +73,10 @@ const components = {
   pre: Pre,
   a: ({ href, children }: { href?: string; children?: ReactNode }) => {
     // react-markdown meng-encode URL (spasi jadi %20), jadi path dikembalikan dulu
-    if (href?.startsWith('ivfile:')) return <FileChip path={decodePath(href.slice(7))}>{children}</FileChip>
+    if (href?.startsWith('ivfile:')) {
+      const path = decodePath(href.slice(7))
+      return isGenerated(path) ? <InlineImage path={path} /> : <FileChip path={path}>{children}</FileChip>
+    }
     if (href && isFilePath(href)) return <FileChip path={href}>{children}</FileChip>
     return <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
   },

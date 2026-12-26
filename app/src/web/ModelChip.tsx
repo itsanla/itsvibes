@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import type { EffortLevel, ModelOption } from '../../../shared/protocol'
-import { EFFORTS, FALLBACK_MODELS, effortLabel, modelLabel, needsCredit } from '../lib/models'
+import type { EffortLevel, ModelOption, SourceId } from '../../../shared/protocol'
+import { useClient } from '../lib/client'
+import { EFFORTS, currentModel, effortLabel, isMainModel, modelLabel, needsCredit, noModelsText } from '../lib/models'
 import { I, Popover } from './ui'
 
 // Chip model + upaya di kolom ketik. Satu menu mengambang: daftar model, lalu pilihan Upaya (tanpa halaman kedua).
-export default function ModelChip({ models, model, effort, onModel, onEffort }: {
+export default function ModelChip({ source, models: list, model, effort, onModel, onEffort }: {
+  source?: SourceId
   models: ModelOption[]
   model?: string
   effort?: EffortLevel
@@ -12,10 +14,10 @@ export default function ModelChip({ models, model, effort, onModel, onEffort }: 
   onEffort: (v: EffortLevel | 'default') => void
 }) {
   const [more, setMore] = useState(false)
-  const list = models.length ? models : FALLBACK_MODELS
-  const main = list.filter(m => !m.more && !m.value.startsWith('claude-'))
-  const versions = list.filter(m => m.more || m.value.startsWith('claude-'))
-  const current = list.some(m => m.value === model) ? model : 'default'
+  const c = useClient()
+  const main = list.filter(isMainModel)
+  const versions = list.filter(m => !isMainModel(m))
+  const current = currentModel(model, list)
   const chosen = list.find(m => m.value === current)
   const levels = chosen?.efforts?.length ? EFFORTS.filter(e => chosen.efforts!.includes(e.value)) : EFFORTS
 
@@ -33,9 +35,10 @@ export default function ModelChip({ models, model, effort, onModel, onEffort }: 
   return (
     <Popover
       dir="up"
-      trigger={(_, toggle) => (
-        <button className="iv-chip" onClick={toggle} title="Pilih model dan upaya">
-          <span>{modelLabel(model, models)}{effort ? ` · ${effortLabel(effort)}` : ''}</span>
+      trigger={(open, toggle) => (
+        // membuka pemilih model meminta server membaca ulang daftar yang sudah basi
+        <button className="iv-chip" onClick={e => { if (!open) c.requestModels(); toggle(e) }} title="Pilih model dan upaya">
+          <span>{modelLabel(model, list)}{effort ? ` · ${effortLabel(effort)}` : ''}</span>
           <I n="chevronDown" s={14} />
         </button>
       )}
@@ -44,6 +47,7 @@ export default function ModelChip({ models, model, effort, onModel, onEffort }: 
         <>
           <div className="iv-pop-title">Model</div>
           {main.map(m => row(m, close))}
+          {!list.length ? <div className="iv-pop-item"><span><small>{noModelsText(source && c.modelStatus[source]?.error)}</small></span></div> : null}
           {versions.length ? (
             <>
               <button className="iv-pop-item" onClick={() => setMore(v => !v)} style={{ color: 'var(--link)' }}>

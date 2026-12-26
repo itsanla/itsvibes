@@ -4,11 +4,13 @@ import type { EffortLevel } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
 import { modelsFor } from '../lib/models'
+import { recordPrompt } from '../lib/promptHistory'
 import Composer from './Composer'
 import SessionTools from './SessionTools'
 import { I, Popover, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
+import { useSendGuard } from './useSendGuard'
 
 // Layar awal dan "Sesi baru": kolom ketik besar di tengah, folder kerja bawaan ~ (home Bima) bisa diganti
 export default function Welcome({ initialCwd }: { initialCwd?: string }) {
@@ -22,24 +24,26 @@ export default function Welcome({ initialCwd }: { initialCwd?: string }) {
   const [cwd, setCwd] = useState<string | undefined>(initialCwd)
   const [dirs, setDirs] = useState<string[]>([])
   const [q, setQ] = useState('')
-  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     c.requestModels()
   }, [c])
 
-  const canSend = (!!text.trim() || att.items.length > 0) && !busy
-  const start = async () => {
-    setBusy(true)
-    try {
-      const id = await c.send(text.trim(), { images: att.items, model: model === 'default' ? undefined : model, effort, cwd })
+  // tiap sumber punya daftar model sendiri: ganti sumber kembali ke model bawaannya
+  const source = c.settings?.source
+  useEffect(() => setModel(undefined), [source])
+
+  const guard = useSendGuard()
+  const canSend = (!!text.trim() || att.items.length > 0) && !guard.sending
+  const start = () => {
+    const t = text.trim()
+    void guard.run(`${t}|${att.items.map(a => a.uri).join()}|${model}|${effort}|${cwd}`, async ref => {
+      const id = await c.send(t, { images: att.items, model, effort, cwd, ref })
+      recordPrompt(t)
       setText('')
       att.clear()
       router.push(`/session/${id}`)
-    } catch (e) {
-      c.showToast(e instanceof Error ? e.message : String(e))
-      setBusy(false)
-    }
+    })
   }
 
   const folder = (
@@ -87,11 +91,15 @@ export default function Welcome({ initialCwd }: { initialCwd?: string }) {
             value={text}
             onChange={setText}
             onSend={start}
+            sending={guard.sending}
+            error={guard.error}
+            onDismissError={guard.clearError}
             busy={false}
             canSend={canSend}
             placeholder="Tulis pesan pertama untuk Claude"
             autoFocus
             drag={drag}
+            source={c.settings?.source}
             models={modelsFor(c.models, c.settings?.source)}
             model={model}
             effort={effort}
@@ -103,7 +111,7 @@ export default function Welcome({ initialCwd }: { initialCwd?: string }) {
             onRemoveAttach={att.remove}
             extra={<>{folder}<SessionTools /></>}
           />
-          <div className="iv-hint">{busy ? 'Memulai sesi…' : 'Enter kirim · Shift+Enter baris baru · Ctrl+V tempel gambar'}</div>
+          <div className="iv-hint">{guard.sending ? 'Mengirim…' : 'Enter kirim · Shift+Enter baris baru · PgUp riwayat · Ctrl+V tempel gambar'}</div>
         </div>
       </div>
       {drag ? <div className="iv-dropmask">Lepas gambar untuk melampirkan</div> : null}

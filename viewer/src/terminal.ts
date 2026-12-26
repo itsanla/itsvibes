@@ -101,10 +101,13 @@ term.attachCustomKeyEventHandler(e => {
   if (e.type !== 'keydown' || !e.ctrlKey || e.altKey || e.metaKey) return true
   const k = e.key.toLowerCase()
   if (k === 'c' && (e.shiftKey || term.hasSelection())) {
+    e.preventDefault()
     void navigator.clipboard?.writeText(term.getSelection())
     return false
   }
+  // tanpa preventDefault browser tetap memicu paste bawaan ke xterm, sehingga teks tertempel dua kali
   if (k === 'v' && e.shiftKey) {
+    e.preventDefault()
     void navigator.clipboard?.readText().then(t => term.paste(t))
     return false
   }

@@ -3,6 +3,7 @@ import type { ChatItem } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { groupItems } from '../lib/group'
 import { modelsFor } from '../lib/models'
+import { recordPrompt } from '../lib/promptHistory'
 import Composer from './Composer'
 import { FileCwd } from './FileLinks'
 import Markdown from './Markdown'
@@ -11,11 +12,12 @@ import SessionTools from './SessionTools'
 import { browserActive } from '../lib/tools'
 import AgentChip from './AgentChip'
 import { Message } from './Message'
-import { BrowserBadge, CompactBar, ShellBadge } from './SessionBadges'
+import { BrowserBadge, CompactBar, ShellBadge, WorkingRow } from './SessionBadges'
 import ToolBlock from './ToolBlock'
 import { Dialog, I, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
+import { useSendGuard } from './useSendGuard'
 
 const EMPTY: ChatItem[] = []
 
@@ -120,17 +122,18 @@ export default function SessionView({ id }: { id: string }) {
     if (el) el.scrollTop = el.scrollHeight
   }
 
-  const canSend = !!text.trim() || att.items.length > 0
+  const guard = useSendGuard()
+  const canSend = (!!text.trim() || att.items.length > 0) && !guard.sending
   const send = () => {
     if (!canSend) return
     stick.current = true
-    c.send(text.trim(), { sessionId: id, images: att.items }).then(
-      () => {
-        setText('')
-        att.clear()
-      },
-      e => c.showToast(e instanceof Error ? e.message : String(e)),
-    )
+    const t = text.trim()
+    void guard.run(`${t}|${att.items.map(a => a.uri).join()}`, async ref => {
+      await c.send(t, { sessionId: id, images: att.items, ref })
+      recordPrompt(t)
+      setText('')
+      att.clear()
+    })
   }
 
   return (
@@ -146,9 +149,9 @@ export default function SessionView({ id }: { id: string }) {
             {nodes.map((n, i) => n.kind === 'tools'
               ? <div key={n.tools[0].id} data-ids={n.tools.map(t => t.id).join(' ')}><ToolBlock tools={n.tools} results={results} running={busy} sessionId={id} /></div>
               : <div key={n.item.id + i} data-ids={n.item.id}><Message item={n.item} sessionId={id} /></div>)}
-            {chat?.streaming ? <div className="iv-msg"><Markdown text={chat.streaming} /></div>
-              : busy && !run?.pending.length ? <div className="iv-working"><span className="iv-dots"><span /><span /><span /></span> Claude bekerja…</div> : null}
+            {chat?.streaming ? <div className="iv-msg"><Markdown text={chat.streaming} /></div> : null}
             {(run?.pending ?? []).map(p => <RequestCard key={p.id} req={p} onAnswer={a => c.answer(a)} />)}
+            {busy ? <WorkingRow since={run?.turnSince} waiting={!!run?.pending.length} /> : null}
           </div>
         </div>
 
@@ -160,11 +163,15 @@ export default function SessionView({ id }: { id: string }) {
             value={text}
             onChange={setText}
             onSend={send}
+            sending={guard.sending}
+            error={guard.error}
+            onDismissError={guard.clearError}
             onStop={() => c.interrupt(id)}
             busy={busy}
             canSend={canSend}
             placeholder={status === 'closed' ? 'Kirim pesan untuk melanjutkan sesi ini' : 'Pesan untuk Claude'}
             drag={drag}
+            source={run?.source ?? c.settings?.source}
             models={modelsFor(c.models, run?.source ?? c.settings?.source)}
             model={run?.model}
             effort={run?.effort}

@@ -1,4 +1,4 @@
-import type { PermissionMode, PlanInfo, SessionStatus } from '../../../shared/protocol'
+import type { ChatItem, PermissionMode, PlanInfo, SessionStatus } from '../../../shared/protocol'
 import { C } from './theme'
 
 export function timeAgo(ms: number): string {
@@ -34,6 +34,21 @@ export function fullTime(ts: string | number): string {
   if (Number.isNaN(d.getTime())) return ''
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()} ${p(d.getHours())}.${p(d.getMinutes())}`
+}
+
+// lama pengerjaan: "6s", "2m 05s", "1j 03m"
+export function duration(ms: number): string {
+  const s = Math.floor(Math.max(0, ms) / 1000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  if (s < 1) return '<1s'
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m ${p(s % 60)}s`
+  return `${Math.floor(s / 3600)}j ${p(Math.floor((s % 3600) / 60))}m`
+}
+
+// waktu pesan, ditambah lama respons di pesan penutupnya: "26 Desember 2026 21.05 · 5m 12s"
+export function itemTime(item: ChatItem): string {
+  return [fullTime(item.ts), item.k === 'assistant' && item.took !== undefined ? duration(item.took) : null].filter(Boolean).join(' · ')
 }
 
 export function shortPath(p: string): string {

@@ -11,7 +11,7 @@ import { useDraftText } from '../../lib/drafts'
 import { drawer, lastSession } from '../../lib/drawer'
 import ChatRow from '../../components/ChatRow'
 import { FileViewerProvider } from '../../components/FileViewer'
-import SessionBadges, { CompactBar } from '../../components/SessionBadges'
+import SessionBadges, { CompactBar, WorkingRow } from '../../components/SessionBadges'
 import Composer from '../../components/Composer'
 import Icon, { ContextRing } from '../../components/Icon'
 import Markdown from '../../components/Markdown'
@@ -252,12 +252,11 @@ export default function SessionScreen() {
           <View>
             {chat?.streaming ? (
               <View style={s.streaming}><Markdown text={chat.streaming} /></View>
-            ) : busy && !run?.pending.length ? (
-              <View style={s.working}><ActivityIndicator color={C.accent} size="small" /><Text style={s.workingText}>Claude bekerja…</Text></View>
             ) : null}
             {(run?.pending ?? []).map(p => (
               <RequestCard key={p.id} req={p} onAnswer={a => c.answer(a)} />
             ))}
+            {busy ? <WorkingRow since={run?.turnSince} waiting={!!run?.pending.length} /> : null}
           </View>
         }
         ListFooterComponent={
@@ -289,7 +288,7 @@ export default function SessionScreen() {
           busy={busy}
           canSend={canSend}
           placeholder={status === 'closed' ? 'Kirim pesan untuk melanjutkan sesi ini' : 'Pesan untuk Claude'}
-          modelText={modelLabel(run?.model, c.models)}
+          modelText={modelLabel(run?.model, modelsFor(c.models, run?.source ?? c.settings?.source))}
           effort={run?.effort}
           onOpenModel={openModel}
           attachItems={att.items}
@@ -304,6 +303,7 @@ export default function SessionScreen() {
       <ModelSheet
         visible={modelOpen}
         onClose={() => setModelOpen(false)}
+        source={run?.source ?? c.settings?.source}
         models={modelsFor(c.models, run?.source ?? c.settings?.source)}
         model={run?.model}
         effort={run?.effort}
@@ -404,8 +404,6 @@ const s = StyleSheet.create({
   banner: { backgroundColor: '#1d2a3f', padding: 10 },
   bannerText: { color: C.link, fontSize: 13 },
   streaming: { paddingHorizontal: 16, paddingVertical: 4, opacity: 0.9 },
-  working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
-  workingText: { color: C.dim, fontSize: 13 },
   start: { color: C.faint, textAlign: 'center', fontSize: 12, margin: 14 },
   hint: { color: C.dim, fontSize: 14, marginBottom: 14, lineHeight: 19 },
   danger: { color: C.err, fontSize: 17 },

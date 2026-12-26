@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ShellTask } from '../../../shared/protocol'
+import { useElapsed } from '../lib/useElapsed'
 import { Drawer, I } from './ui'
 
 // Lencana di samping chip model: browser yang sedang dipakai Claude dan shell latar belakang yang masih hidup.
@@ -11,6 +12,17 @@ export function BrowserBadge({ sessionId }: { sessionId: string }) {
       <I n="globe" s={13} />
       <span>Browser aktif</span>
     </a>
+  )
+}
+
+// baris di kiri bawah percakapan selama respons dikerjakan, dengan lama yang sudah berjalan
+export function WorkingRow({ since, waiting }: { since?: number; waiting: boolean }) {
+  const time = useElapsed(since)
+  return (
+    <div className="iv-working">
+      <span className="iv-dots"><span /><span /><span /></span> {waiting ? 'Menunggu jawabanmu…' : 'itsvibes bekerja…'}
+      {time ? <span className="iv-work-time">{time}</span> : null}
+    </div>
   )
 }
 

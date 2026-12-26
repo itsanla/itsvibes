@@ -54,6 +54,7 @@ export default function Sidebar() {
   const [drag, setDrag] = useState(false)
   const [picked, setPicked] = useState<Set<string> | null>(null) // null = bukan mode pilih
   const [confirm, setConfirm] = useState(false)
+  const [askRestart, setAskRestart] = useState(false)
   const [editing, setEditing] = useState<string | null>(null) // id sesi yang namanya sedang diubah
   const [draft, setDraft] = useState('')
   const cancelled = useRef(false)
@@ -105,7 +106,8 @@ export default function Sidebar() {
     window.addEventListener('mouseup', up)
   }
 
-  const conn = c.conn === 'online' ? { cls: 'ok', text: 'Tersambung ke Bima' }
+  const conn = c.restarting ? { cls: 'warn', text: 'Memulai ulang…' }
+    : c.conn === 'online' ? { cls: 'ok', text: 'Tersambung ke Bima' }
     : c.conn === 'connecting' ? { cls: 'warn', text: 'Menyambung…' }
     : c.conn === 'unauthorized' ? { cls: 'err', text: 'Token tidak berlaku' }
     : { cls: 'err', text: 'Terputus' }
@@ -255,8 +257,18 @@ export default function Sidebar() {
       </div>
       </>)}
       <div className="iv-side-foot">
-        <span className={`iv-dot ${conn.cls}`} />
-        <span className="iv-grow" title={conn.text}>{conn.text}</span>
+        {c.conn === 'online' && !c.restarting ? (
+          <div className="iv-grow">
+            <button className="iv-restart" title="Tersambung ke Bima. Klik untuk merestart server itsvibes" onClick={() => setAskRestart(true)}>
+              <span className="iv-dot ok" />Restart server
+            </button>
+          </div>
+        ) : (
+          <>
+            <span className={`iv-dot ${conn.cls}`} />
+            <span className="iv-grow" title={conn.text}>{conn.text}</span>
+          </>
+        )}
         <button className={`iv-icon-btn${notif ? ' on' : ''}`} title={notif ? 'Notifikasi aktif, klik untuk mematikan' : 'Notifikasi mati, klik untuk menyalakan'} onClick={() => {
           void c.setNotifier(!notif)
           c.showToast(notif ? 'Notifikasi dimatikan' : 'Notifikasi aktif')
@@ -266,6 +278,21 @@ export default function Sidebar() {
         <button className="iv-icon-btn" title="Pengaturan" onClick={() => setUI({ settings: true })}><I n="gear" /></button>
       </div>
       <div className={`iv-resizer${drag ? ' drag' : ''}`} onMouseDown={startResize} />
+      {askRestart ? (
+        <Dialog title="Restart server itsvibes?" width={440} onClose={() => setAskRestart(false)}>
+          <p style={{ margin: '0 0 16px', color: 'var(--dim)' }}>
+            {asking + working ? <><b>{asking + working} sesi sedang bekerja</b> dan akan terhenti. </> : 'Tidak ada sesi yang sedang bekerja. '}
+            Riwayat tetap aman, dan sesi berlanjut saat Anda mengirim pesan berikutnya. Halaman ini tersambung lagi sendiri.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button className="iv-btn" onClick={() => setAskRestart(false)}>Batal</button>
+            <button className="iv-btn primary" onClick={() => {
+              setAskRestart(false)
+              c.restartServer().catch(e => c.showToast(e instanceof Error ? e.message : String(e)))
+            }}>Restart</button>
+          </div>
+        </Dialog>
+      ) : null}
       {confirm ? (
         <Dialog title={`Hapus ${picked?.size ?? 0} sesi?`} width={440} onClose={() => setConfirm(false)}>
           <p style={{ margin: '0 0 16px', color: 'var(--dim)' }}>Berkas JSONL sesi ini dihapus permanen dari ~/.claude di Bima dan tidak bisa dikembalikan.</p>

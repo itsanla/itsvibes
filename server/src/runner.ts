@@ -3,12 +3,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, PermissionResult, PermissionUpdate, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { BROWSER_ENABLED, BROWSER_PORT, CLAUDE_BIN, CONFIG_DIR, DEFAULT_CWD, GROK_DEFAULT_MODEL, IDLE_MS, MIN_COMPACT_TOKENS, STATE_DIR } from './config.ts'
+import { BROWSER_ENABLED, BROWSER_PORT, CLAUDE_BIN, CONFIG_DIR, DEFAULT_CWD, IDLE_MS, MIN_COMPACT_TOKENS, STATE_DIR } from './config.ts'
 import { deleteSessionFiles, diskAgentItems, diskAgents, findFile, lastContextTokens, liveElsewhere, markCreated, meta, toItems, toolSummary } from './sessions.ts'
 import { CRED_PROMPT, touchesCredFile } from './creds.ts'
-import { merapiModels, merapiPlan } from './merapi.ts'
-import { xaiModels, xaiPlan } from './xai.ts'
-import { MERAPI_MODEL, extraAccounts, prepareAccount, sourceEnv, sourceList, sourceReady, sourceType } from './sources.ts'
+import { merapiPlan } from './merapi.ts'
+import { type CatalogModel, catalogModels, pickerRows } from './modellist.ts'
+import { FRESH_MS, ModelRegistry, typedModel } from './modelregistry.ts'
+import { defaultOf, isModelError, modelsOf, readAt, rejectModel, rememberLast } from './modelstore.ts'
+import { gptPlan } from './openai.ts'
+import { xaiPlan } from './xai.ts'
+import { apiAccount, claudeSources, fallbackSource, hiddenSources, isGateway, prepareAccount, sourceEnv, sourceList, sourceReady, sourceType } from './sources.ts'
 import { COMPACT_WINDOWS, type AgentInfo, type ShellTask } from '../../shared/protocol.ts'
 import type {
   AiSettings, Answer, ChatItem, ContextInfo, EffortLevel, ImageAttachment, ModelOption, PendingRequest, PermissionMode, PlanInfo,
@@ -67,14 +71,14 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s
 
 // Login ditentukan oleh sumber AI yang dipilih. API key dan variabel dari sesi Claude Code induk (kalau server
 // dijalankan dari dalam Claude Code) dibuang supaya tidak mengambil alih login itu.
-function childEnv(source: SourceId): Record<string, string> {
+function childEnv(source: SourceId, model?: string): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue
     if (k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'ANTHROPIC_BASE_URL' || k === 'CLAUDECODE' || k === 'CLAUDE_CONFIG_DIR' || k.startsWith('CLAUDE_CODE_')) continue
     env[k] = v
   }
-  return { ...env, ...sourceEnv(source) }
+  return { ...env, ...sourceEnv(source, model || undefined) }
 }
 
 // Playwright MCP yang memakai Chromium bersama (browser.ts), jadi Aan bisa menonton apa yang dikerjakan Claude
@@ -111,6 +115,8 @@ export class Run {
   private shells: ShellTask[] = []
   private agents = new Map<string, { info: AgentInfo; items: ChatItem[] }>()
   private compactingSince = 0
+  private turnSince = 0 // awal respons yang sedang dikerjakan
+  private lastItem: ChatItem | null = null // item percakapan terakhir selain catatan sistem
   private closeAfterCompact = false
   private closed: (() => void)[] = []
 
@@ -127,16 +133,9 @@ export class Run {
     this.title = opts.title ?? ''
     this.source = opts.source
     this.tokens = opts.tokens ?? 0
-    // model Merapi dan model Claude tidak saling dikenal: pilihan lama yang tidak cocok dengan sumber ini diabaikan
-    const want = opts.model && opts.model !== 'default' ? opts.model : undefined
-    if (this.source === 'merapi') {
-      this.model = want && hub.isMerapiModel(want) ? want : MERAPI_MODEL
-    } else if (sourceType(this.source) === 'grok') {
-      this.model = want && hub.isGrokModel(this.source, want) ? want : GROK_DEFAULT_MODEL
-    } else {
-      if (want && !hub.isForeignModel(want)) this.model = want
-      this.effort = opts.effort
-    }
+    const { model, lost } = hub.pickModel(this.source, opts.model)
+    this.model = model
+    if (sourceType(this.source) === 'claude') this.effort = opts.effort
     if (opts.sessionId) this.sessionId = opts.sessionId
     this.q = query({
       prompt: this.inbox,
@@ -146,8 +145,8 @@ export class Run {
         model: this.model || undefined,
         effort: this.effort,
         pathToClaudeCodeExecutable: CLAUDE_BIN,
-        env: childEnv(this.source),
-        settings: { autoCompactWindow: opts.compactWindow },
+        env: childEnv(this.source, this.model),
+        settings: { autoCompactWindow: opts.compactWindow, ...hub.modelPicker(this.source) },
         mcpServers: browserMcp(),
         includePartialMessages: true,
         permissionMode: this.mode,
@@ -167,6 +166,11 @@ export class Run {
       },
     })
     void this.loop(opts.ref)
+    if (lost) this.system(`Model ${lost} tidak tersedia di sumber ${hub.sourceLabel(this.source)}. Sesi ini memakai ${this.model || 'model bawaan Claude Code'}.`)
+  }
+
+  private system(text: string) {
+    this.item({ k: 'system', id: crypto.randomUUID(), ts: new Date().toISOString(), text })
   }
 
   private emit(msg: ServerMessage) {
@@ -242,19 +246,23 @@ export class Run {
         this.hub.events.toAll(this.statusMessage())
       }
     }
+    if (item.k !== 'system') this.lastItem = item
     this.emit({ t: 'event', sessionId: this.sessionId, seq: ++this.seq, item })
   }
 
   statusMessage(): ServerMessage {
     return {
       t: 'status', sessionId: this.sessionId, status: this.status, mode: this.mode,
-      pending: [...this.pending.values()].map(p => p.req), seq: this.seq, model: this.model || undefined,
+      pending: [...this.pending.values()].map(p => p.req), seq: this.seq, model: this.model || (sourceType(this.source) === 'claude' ? 'default' : undefined),
       effort: this.effort, source: this.source, shells: this.shells, agents: this.allAgents().length ? this.allAgents() : undefined, compactingSince: this.compactingSince || undefined,
+      turnSince: this.turnSince || undefined,
     }
   }
 
   private setStatus(s: SessionStatus) {
     this.status = s
+    if (s === 'idle' || s === 'closed') this.turnSince = 0
+    else this.turnSince ||= Date.now()
     if (this.sessionId) this.hub.events.toAll(this.statusMessage())
   }
 
@@ -344,7 +352,6 @@ export class Run {
       const mode = (m as { permissionMode?: PermissionMode }).permissionMode
       if (mode) this.mode = mode
       this.model ||= m.model
-      this.hub.learnModels(this)
       this.setStatus(this.pending.size ? 'waiting' : 'running')
       return
     }
@@ -416,6 +423,9 @@ export class Run {
       this.compactingSince = 0
       // giliran utama selesai: agen yang dilanjutkan (tanpa tool_result sendiri) ikut selesai
       for (const a of this.agents.values()) if (a.info.status === 'running') { a.info.status = 'done'; a.info.endedAt = Date.now() }
+      // pesan penutup dikirim ulang dengan lama responsnya; aplikasi mengganti item ber-id sama
+      if (this.lastItem?.k === 'assistant' && this.turnSince && !this.compacting) this.item({ ...this.lastItem, took: Date.now() - this.turnSince })
+      this.lastItem = null
       this.setStatus(this.pending.size ? 'waiting' : 'idle')
       this.tokensSentAt = 0
       if (this.tokens) this.setTokens(this.tokens)
@@ -429,10 +439,12 @@ export class Run {
       }
       if (this.stopWhenIdle && !this.pending.size) this.stop()
       if (m.subtype === 'success') {
+        if (m.is_error) this.checkModel(m.result ?? '')
         this.hub.events.notify(this.sessionId, 'done', `Selesai · ${this.label}`, clip((this.lastText || m.result || 'Selesai').replace(/\s+/g, ' '), 200))
       } else {
         const why = ('errors' in m && Array.isArray(m.errors) ? m.errors.join('; ') : '') || m.subtype
         this.item({ k: 'system', id: m.uuid, ts: new Date().toISOString(), text: `Berhenti: ${why}` })
+        this.checkModel(why)
         this.hub.events.notify(this.sessionId, 'error', `Berhenti · ${this.label}`, clip(why, 200))
       }
       this.lastText = ''
@@ -506,14 +518,40 @@ export class Run {
   }
 
   async setModel(model: string) {
-    if (this.source === 'merapi') return // pilihan tersimpan untuk sumber lain; Merapi memakai satu model tetap
-    await this.q.setModel(model === 'default' ? undefined : model)
-    this.model = model === 'default' ? '' : model
+    // pemetaan dipasang ulang tepat sebelum ganti model: model yang baru muncul setelah sesi ini dibuka tetap bisa dipilih
+    const picker = this.hub.modelPicker(this.source)
+    if (picker.modelPicker) await this.q.applyFlagSettings(picker)
+    const real = model === 'default' ? '' : model
+    try {
+      await this.q.setModel(real || undefined)
+    } catch (e) {
+      const why = (e as Error).message
+      // model tanpa pemetaan diperiksa Claude Code ke provider; yang ditolak disembunyikan dan daftarnya dibaca ulang
+      if (real && isModelError(why)) rejectModel(this.source, real)
+      throw /catalog|behavesAs/.test(why) ? new Error(`Model ${real} butuh Claude Code yang lebih baru`) : e
+    }
+    this.model = real
     this.setStatus(this.status)
   }
 
+  // giliran gagal karena modelnya ditolak provider: hub memindahkan semua sesi yang memakainya (lihat modelRejected)
+  private checkModel(why: string) {
+    if (this.model && isModelError(why)) rejectModel(this.source, this.model)
+  }
+
+  private leaving = ''
+  leaveModel(bad: string) {
+    const next = defaultOf(this.source)
+    if (!next || next === bad || this.leaving === bad) return
+    this.leaving = bad
+    this.hub.setModel(this.sessionId, next, false).then(
+      () => this.system(`Model ${bad} ditolak oleh ${this.hub.sourceLabel(this.source)}. Sesi ini pindah ke ${next === 'default' ? 'model bawaan Claude Code' : next}. Kirim ulang pesan terakhir kalau belum dijawab.`),
+      () => undefined,
+    ).finally(() => (this.leaving = ''))
+  }
+
   async setEffort(effort: EffortLevel | 'default') {
-    if (sourceType(this.source) !== 'claude') return // gateway Merapi dan Grok tidak mengenal tingkat upaya Claude
+    if (sourceType(this.source) !== 'claude') return // gateway Merapi, Grok, dan GPT tidak mengenal tingkat upaya Claude
     await this.q.applyFlagSettings({ effortLevel: effort === 'default' ? null : effort })
     this.effort = effort === 'default' ? undefined : effort
     this.setStatus(this.status)
@@ -559,19 +597,10 @@ export class Run {
 }
 
 const PREFS_FILE = path.join(STATE_DIR, 'models.json')
-const MODELS_FILE = path.join(STATE_DIR, 'models-list.json')
+const CATALOG_FILE = path.join(STATE_DIR, 'claude-catalog.json')
 const SETTINGS_FILE = path.join(STATE_DIR, 'settings.json')
-const GROK_MODELS_FILE = path.join(STATE_DIR, 'models-grok.json')
 const ACCOUNTS_FILE = path.join(CONFIG_DIR, 'accounts.json')
 const DEFAULT_COMPACT_WINDOW = 200_000
-// dipakai sampai ada sesi yang berjalan dan Claude Code melaporkan daftar model aslinya
-const FALLBACK_MODELS: ModelOption[] = [
-  { value: 'default', displayName: 'Default', description: 'Ikut pengaturan Claude Code di Bima' },
-  { value: 'opus', displayName: 'Opus', description: 'Paling cakap untuk tugas berat' },
-  { value: 'sonnet', displayName: 'Sonnet', description: 'Seimbang antara kecepatan dan kemampuan' },
-  { value: 'haiku', displayName: 'Haiku', description: 'Paling cepat dan hemat' },
-]
-
 function readJson<T>(file: string, fallback: T): T {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8')) as T
@@ -629,32 +658,45 @@ async function probePlan(source: SourceId): Promise<PlanInfo | null> {
   }
 }
 
+// Katalog model bawaan Claude Code, dibaca dari proses sementara tanpa pemetaan model (lihat pickerRows) dan tanpa mengirim pesan
+async function probeCatalog(source: SourceId): Promise<CatalogModel[]> {
+  const inbox = new Inbox()
+  const q = query({
+    prompt: inbox,
+    options: { cwd: DEFAULT_CWD, pathToClaudeCodeExecutable: CLAUDE_BIN, env: childEnv(source), settingSources: [], persistSession: false },
+  })
+  try {
+    const list = await withTimeout(q.supportedModels(), 30_000)
+    return list.map(m => ({ value: m.value, resolved: m.resolvedModel ?? m.value, displayName: m.displayName, description: m.description, efforts: m.supportedEffortLevels }))
+  } finally {
+    inbox.close()
+    q.close()
+  }
+}
+
 export class Hub {
   runs = new Map<string, Run>()
   private fresh = new Set<Run>() // sesi baru yang belum punya id
   events: HubEvents
   // model dan upaya pilihan per sesi, dipakai lagi saat sesi itu dilanjutkan
   private prefs: Record<string, Pref> = loadPrefs()
-  private modelList: ModelOption[] = readJson(MODELS_FILE, FALLBACK_MODELS)
-  private modelsLearned = false
+  private catalog = readJson<{ bin: string; models: CatalogModel[] }>(CATALOG_FILE, { bin: '', models: [] })
+  registry = new ModelRegistry(() => this.catalog.models, () => this.modelsChanged(), (source, model) => this.modelRejected(source, model))
   plan: PlanInfo | null = null
-  private merapiList: ModelOption[] = []
-  private grokLists: Record<SourceId, ModelOption[]> = readJson(GROK_MODELS_FILE, {})
-  private grokLoading = new Set<SourceId>()
   private planCache = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang hanya dilihat, bukan dipakai
   private planAt = 0
   private planBusy = false
   private saved: { source: SourceId; compactWindow: number } = {
-    source: 'personal', compactWindow: DEFAULT_COMPACT_WINDOW, ...readJson(SETTINGS_FILE, {}),
+    source: fallbackSource(), compactWindow: DEFAULT_COMPACT_WINDOW, ...readJson(SETTINGS_FILE, {}),
   }
   constructor(events: HubEvents) {
     this.events = events
-    for (const id of ['produk', ...extraAccounts().filter(a => a.type === 'claude').map(a => a.id)]) prepareAccount(id)
-    void this.loadMerapiModels()
+    for (const id of claudeSources()) if (id !== 'personal') prepareAccount(id)
     // akun baru (itsvibes auth login) langsung muncul di aplikasi yang sedang terbuka, tanpa restart server
     fs.watchFile(ACCOUNTS_FILE, { interval: 2000 }, () => {
+      void this.registry.refreshAll(FRESH_MS)
       this.events.toAll({ t: 'settings', settings: this.settings() })
-      this.events.toAll({ t: 'models', models: this.models() })
+      this.modelsChanged()
     })
     setInterval(() => {
       for (const r of this.runs.values()) {
@@ -665,7 +707,7 @@ export class Hub {
   }
 
   settings(): AiSettings {
-    return { ...this.saved, sources: sourceList() }
+    return { ...this.saved, sources: sourceList(), hidden: hiddenSources() }
   }
 
   private saveSettings() {
@@ -693,7 +735,7 @@ export class Hub {
       this.planAt = 0
       this.planCache.delete(source)
       this.events.toAll({ t: 'plan', plan: null })
-      if (source === 'merapi') void this.loadMerapiModels()
+      void this.registry.refresh(source, FRESH_MS)
       void this.refreshPlan()
     }
     return st
@@ -722,8 +764,8 @@ export class Hub {
       if (this.plan) this.events.toAll({ t: 'plan', plan: (this.plan = null) })
       return
     }
-    const run = source === 'merapi' ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
-    if (Date.now() - this.planAt < (source === 'merapi' ? 60_000 : run ? 30_000 : 180_000)) return
+    const run = isGateway(source) ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
+    if (Date.now() - this.planAt < (isGateway(source) ? 60_000 : run ? 30_000 : 180_000)) return
     this.planBusy = true
     try {
       const plan = await withTimeout(this.planOf(source, run), 30_000)
@@ -747,7 +789,7 @@ export class Hub {
     }
     const hit = this.planCache.get(source)
     if (hit && Date.now() - hit.at < 120_000) return hit.plan
-    const run = source === 'merapi' ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
+    const run = isGateway(source) ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
     const plan = await withTimeout(this.planOf(source, run), 30_000)
     this.planCache.set(source, { plan, at: Date.now() })
     return plan
@@ -757,58 +799,35 @@ export class Hub {
   private planOf(source: SourceId, run: Run | undefined): Promise<PlanInfo | null> {
     const type = sourceType(source)
     if (type === 'merapi') return merapiPlan()
+    if (type === 'api') return Promise.resolve(null) // gateway lain tidak punya titik kuota yang dikenal
     if (type === 'grok') return xaiPlan(source)
+    if (type === 'gpt') return gptPlan(source)
     return run ? run.planUsage() : probePlan(source)
   }
 
-  isMerapiModel(value: string) {
-    return value !== 'default' && this.merapiList.some(m => m.value === value)
-  }
-
-  isGrokModel(source: SourceId, value: string) {
-    return !!this.grokLists[source]?.some(m => m.value === value)
-  }
-
-  // model milik gateway lain atau akun Grok: bukan nama model yang dikenal Claude Code
-  isForeignModel(value: string) {
-    return this.isMerapiModel(value) || Object.values(this.grokLists).some(l => l.some(m => m.value === value))
-  }
-
-  private setGrokModels(source: SourceId, list: ModelOption[]) {
-    if (JSON.stringify(this.grokLists[source]) === JSON.stringify(list)) return
-    this.grokLists[source] = list
-    writeJson(GROK_MODELS_FILE, this.grokLists)
-    this.events.toAll({ t: 'models', models: this.models() })
-  }
-
-  // daftar model tiap akun Grok yang sudah login, diambil sekali per akun (initialize tidak memakai token)
-  private ensureGrokModels() {
-    for (const s of sourceList()) {
-      if (s.type !== 'grok' || !s.ready || this.grokLists[s.id] || this.grokLoading.has(s.id)) continue
-      this.grokLoading.add(s.id)
-      xaiModels(s.id)
-        .then(list => list.length && this.setGrokModels(s.id, list))
-        .catch(() => undefined) // akun belum bisa dibaca: dicoba lagi pada permintaan berikutnya
-        .finally(() => this.grokLoading.delete(s.id))
+  // akun ditambah, diubah, atau dihapus dari Pengaturan: sumber yang sudah tidak ada tidak boleh tetap jadi bawaan
+  sourcesChanged() {
+    const list = sourceList()
+    if (!list.some(s => s.id === this.saved.source)) {
+      this.saved.source = fallbackSource()
+      writeJson(SETTINGS_FILE, this.saved)
+      this.plan = null
+      this.planAt = 0
+      this.events.toAll({ t: 'plan', plan: null })
     }
-  }
-
-  private async loadMerapiModels() {
-    try {
-      const list = await merapiModels()
-      if (!list.length) return
-      this.merapiList = list
-      this.events.toAll({ t: 'models', models: this.models() })
-    } catch {
-      // gateway tidak terjangkau: daftar Merapi kosong, sumber Merapi memakai model bawaannya
-    }
+    this.planCache.clear()
+    this.registry.prune()
+    void this.registry.refreshAll(FRESH_MS)
+    this.events.toAll({ t: 'settings', settings: this.settings() })
+    this.modelsChanged()
+    void this.refreshPlan()
   }
 
   register(r: Run) {
     this.fresh.delete(r)
     this.runs.set(r.sessionId, r)
     // sumber disematkan per sesi: mengganti sumber di sesi lain tidak boleh memindahkan sesi ini
-    const keep = r.source !== 'merapi' && (r.model || r.effort)
+    const keep = r.model || r.effort
     this.savePref(r.sessionId, { source: r.source, ...(keep ? { model: r.model || null, effort: r.effort ?? null } : {}) })
   }
 
@@ -836,38 +855,120 @@ export class Hub {
 
   private closedStatus(sessionId: string): ServerMessage {
     const p = this.pref(sessionId)
-    return { t: 'status', sessionId, status: liveElsewhere().has(sessionId) ? 'terminal' : 'closed', pending: [], model: p.model, effort: p.effort, source: this.sourceOf(sessionId) }
+    return { t: 'status', sessionId, status: liveElsewhere().has(sessionId) ? 'terminal' : 'closed', pending: [], model: this.shownModel(sessionId), effort: p.effort, source: this.sourceOf(sessionId) }
+  }
+
+  // model pilihan sesi yang tutup, dengan nama sebenarnya (pilihan lama bisa berupa alias seperti "opus")
+  shownModel(sessionId: string): string | undefined {
+    const m = this.pref(sessionId).model
+    const source = this.sourceOf(sessionId)
+    return m ? this.canonical(source, m) ?? m : sourceType(source) === 'claude' ? 'default' : undefined
+  }
+
+  sourceLabel(id: SourceId): string {
+    return sourceList().find(s => s.id === id)?.label ?? id
+  }
+
+  // daftar satu sumber. Sumber yang belum pernah terbaca: akun Claude memakai laporan Claude Code, gateway memakai nama yang diketik.
+  modelsFor(source: SourceId): ModelOption[] {
+    const list = modelsOf(source)
+    if (list.length) return list
+    const type = sourceType(source)
+    if (type === 'claude') return catalogModels(this.catalog.models)
+    const typed = type === 'api' ? apiAccount(source)?.model : ''
+    return typed ? [typedModel(typed)] : []
   }
 
   models(): ModelOption[] {
-    this.ensureGrokModels()
-    const grok = sourceList().filter(s => s.type === 'grok').flatMap(s => this.grokLists[s.id] ?? [])
-    return [...this.modelList, ...this.merapiList, ...grok]
+    return sourceList().filter(s => s.ready).flatMap(s => {
+      const def = defaultOf(s.id) || 'default'
+      return this.modelsFor(s.id).map((m): ModelOption => ({ ...m, source: s.id, ...(m.value === def ? { preferred: true } : {}) }))
+    })
   }
 
-  // daftar model asli dari Claude Code, diambil sekali dari sesi pertama yang berjalan
-  learnModels(r: Run) {
-    if (this.modelsLearned || sourceType(r.source) !== 'claude') return
-    this.modelsLearned = true
-    r.supportedModels()
-      .then(list => {
-        if (!list.length) return
-        this.modelList = list.map(m => ({
-          value: m.value, displayName: m.displayName, description: m.description,
-          supportsEffort: m.supportsEffort, efforts: m.supportedEffortLevels,
-        }))
-        writeJson(MODELS_FILE, this.modelList)
-        this.events.toAll({ t: 'models', models: this.models() })
-      })
-      .catch(() => (this.modelsLearned = false))
+  modelsMessage(): ServerMessage {
+    return {
+      t: 'models', models: this.models(),
+      status: Object.fromEntries(sourceList().filter(s => s.ready).map(s => [s.id, { at: readAt(s.id), error: this.registry.error(s.id) }])),
+    }
   }
 
-  async setModel(sessionId: string, model: string): Promise<ServerMessage> {
-    this.savePref(sessionId, { model })
+  private modelsChanged() {
+    this.events.toAll(this.modelsMessage())
+  }
+
+  // provider menolak model yang ada di daftarnya: sesi yang sedang memakainya pindah ke model bawaan sumber itu
+  private modelRejected(source: SourceId, model: string) {
+    for (const r of this.runs.values()) if (r.source === source && r.model === model) r.leaveModel(model)
+  }
+
+  // nama model seperti di daftar sumber itu: alias Claude Code ("opus") diterjemahkan ke model sebenarnya; undefined = tidak tersedia
+  private canonical(source: SourceId, value: string): string | undefined {
+    const list = this.modelsFor(source)
+    if (list.some(m => m.value === value)) return value
+    const real = this.catalog.models.find(c => c.value === value)?.resolved
+    return real && list.some(m => m.value === real) ? real : undefined
+  }
+
+  // Model untuk proses baru. lost: pilihan yang ternyata tidak ada di sumber ini, supaya pengguna diberi tahu.
+  pickModel(source: SourceId, want?: string): { model: string; lost?: string } {
+    let lost: string | undefined
+    if (want && want !== 'default') {
+      const ok = this.canonical(source, want)
+      if (ok) return { model: ok }
+      if (!this.modelsFor(source).length) return { model: want } // daftar belum terbaca: tidak bisa dinilai
+      lost = want
+    }
+    if (want === 'default' && sourceType(source) === 'claude') return { model: '' }
+    const def = defaultOf(source) || this.modelsFor(source)[0]?.value || ''
+    return { model: def === 'default' ? '' : def, lost }
+  }
+
+  // Pemetaan model baru ke model yang dikenal Claude Code (lihat pickerRows). Hanya untuk akun Claude: di sumber lain pemetaan membuat
+  // Claude Code menganggap konteks dan batas keluarannya sebesar model Claude, padahal nama tak dikenal sudah diterima dengan batas aman.
+  modelPicker(source: SourceId): { modelPicker?: { options: { model: string; behavesAs: string }[] } } {
+    const options = sourceType(source) === 'claude' ? pickerRows(this.modelsFor(source), this.catalog.models) : []
+    return options.length ? { modelPicker: { options } } : {}
+  }
+
+  startModelRefresh() {
+    this.registry.start()
+    void this.learnCatalog()
+  }
+
+  // katalog berubah hanya kalau versi Claude Code berganti
+  private async learnCatalog() {
+    try {
+      const bin = fs.realpathSync(CLAUDE_BIN)
+      if (this.catalog.bin === bin && this.catalog.models.length) return
+      const source = sourceList().find(s => s.type === 'claude' && s.ready)?.id
+      if (!source) return
+      const models = await probeCatalog(source)
+      if (!models.length) return
+      this.catalog = { bin, models }
+      writeJson(CATALOG_FILE, this.catalog)
+      this.modelsChanged()
+      await Promise.all(sourceList().filter(s => s.type === 'claude').map(s => this.registry.refresh(s.id)))
+    } catch (e) {
+      console.log(`[models] katalog Claude Code belum terbaca: ${(e as Error).message}`)
+    }
+  }
+
+  // remember: pilihan pengguna, jadi bawaan sesi baru di sumber itu (perpindahan otomatis tidak mengubahnya)
+  async setModel(sessionId: string, model: string, remember = true): Promise<ServerMessage> {
     const r = this.runs.get(sessionId)
-    if (!r) return this.closedStatus(sessionId)
-    await r.setModel(model)
-    return r.statusMessage()
+    const source = r?.source ?? this.sourceOf(sessionId)
+    const real = model === 'default' ? model : this.canonical(source, model) ?? model
+    if (r) await r.setModel(real)
+    this.savePref(sessionId, { model: real })
+    if (remember) this.remember(source, real)
+    return r ? r.statusMessage() : this.closedStatus(sessionId)
+  }
+
+  private remember(source: SourceId, model: string) {
+    if (defaultOf(source) === model) return
+    rememberLast(source, model)
+    this.modelsChanged()
   }
 
   async setEffort(sessionId: string, effort: EffortLevel | 'default'): Promise<ServerMessage> {
@@ -982,12 +1083,15 @@ export class Hub {
       const m = meta(f)
       const p = this.pref(f.id)
       const r = new Run(this, {
-        sessionId: f.id, cwd: realCwd(m.cwd), mode: DEFAULT_MODE, title: m.title, model: p.model, effort: p.effort,
+        sessionId: f.id, cwd: realCwd(m.cwd), mode: DEFAULT_MODE, title: m.title, model: p.model ?? 'default', effort: p.effort,
         source: this.sourceOf(f.id), compactWindow: this.saved.compactWindow, tokens: lastContextTokens(f),
       })
       this.runs.set(f.id, r)
       r.send(opts.text, images)
       return null
+    }
+    if (opts.model && (opts.model === 'default' ? sourceType(this.saved.source) === 'claude' : this.canonical(this.saved.source, opts.model))) {
+      this.remember(this.saved.source, opts.model === 'default' ? 'default' : this.canonical(this.saved.source, opts.model)!)
     }
     // sesi baru dari tombol + dibuat di home (~), kecuali aplikasi menyebut folder lain
     const r = new Run(this, {

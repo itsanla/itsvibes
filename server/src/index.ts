@@ -7,8 +7,13 @@ import os from 'node:os'
 import zlib from 'node:zlib'
 import { WebSocket, WebSocketServer } from 'ws'
 import { bearer, checkToken, createPairCode, redeemPairCode } from './auth.ts'
+import { AccountError, addApi, cancelLogin, loginStatus, probeApi, removeAccount, restoreAccount, startLogin, submitLoginCode, updateAccount } from './accountadmin.ts'
 import { GatewayError, gatewayCredentials, gatewaySources, importCredentials, startKeepalive } from './gateway.ts'
+import { startGptProxy } from './gptproxy.ts'
 import { startGrokProxy } from './grokproxy.ts'
+import { FRESH_MS } from './modelregistry.ts'
+import { startGptKeepalive } from './openai.ts'
+import { restartService } from './restart.ts'
 import { startXaiKeepalive } from './xai.ts'
 import { BrowserHost, type Viewer } from './browser.ts'
 import { BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, UPLOADS_DIR, VERSION, WEB_DIR } from './config.ts'
@@ -44,6 +49,8 @@ if (process.argv[2] === 'gateway-import') {
 
 interface Conn { ws: WebSocket; role: 'app' | 'notifier'; subs: Set<string>; focus: string | null; visible: boolean; alive: boolean }
 const conns = new Set<Conn>()
+// ref pesan 'send' yang sudah diterima (maks 500, nilainya id sesi bila sudah ada): kirim ulang karena konfirmasi hilang tidak jalan dua kali
+const seenRefs = new Map<string, string | undefined>()
 
 function sendTo(c: Conn, msg: ServerMessage) {
   if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(msg))
@@ -69,6 +76,7 @@ const hub = new Hub({
     return [...conns].filter(c => c.role === 'app').length
   },
   started(ref, sessionId) {
+    if (seenRefs.has(ref)) seenRefs.set(ref, sessionId)
     for (const c of conns) if (c.role === 'app') sendTo(c, { t: 'started', ref, sessionId })
   },
 })
@@ -290,6 +298,37 @@ async function sendPreview(url: URL, res: http.ServerResponse) {
   fs.createReadStream(pdf).pipe(res)
 }
 
+async function accountsApi(method: string, sub: string, b: Record<string, string>) {
+  const login = /^\/login(?:\/([0-9a-f-]{36})(\/code)?)?$/.exec(sub)
+  if (login) {
+    const [, id, code] = login
+    if (!id && method === 'POST') return startLogin(b)
+    if (id && !code && method === 'GET') return loginStatus(id)
+    if (id && code && method === 'POST') return submitLoginCode(id, String(b.code ?? ''))
+    if (id && !code && method === 'DELETE') {
+      cancelLogin(id)
+      return { ok: true }
+    }
+  }
+  if (sub === '/api/models' && method === 'POST') return probeApi(b)
+  if (sub === '/api' && method === 'POST') return { id: addApi(b) }
+  const one = /^\/([a-z0-9-]{2,20})$/.exec(sub)
+  if (one && method === 'PATCH') {
+    updateAccount(one[1], b)
+    return { ok: true }
+  }
+  const back = /^\/([a-z0-9-]{2,20})\/restore$/.exec(sub)
+  if (back && method === 'POST') {
+    restoreAccount(back[1])
+    return { ok: true }
+  }
+  if (one && method === 'DELETE') {
+    removeAccount(one[1])
+    return { ok: true }
+  }
+  throw new AccountError('Permintaan tidak dikenal', 404)
+}
+
 const authed = (req: http.IncomingMessage, url: URL) => checkToken(bearer(req.headers.authorization) ?? url.searchParams.get('token'))
 
 const server = http.createServer(async (req, res) => {
@@ -410,6 +449,25 @@ const server = http.createServer(async (req, res) => {
       }
       // perangkat yang sudah terpasang boleh membuat kode untuk perangkat lain (browser baru), tanpa SSH ke Bima
       if (url.pathname === '/api/pair-code' && req.method === 'POST') return json(res, 200, { code: createPairCode() })
+      // restart server dari web (tombol di kiri bawah), pengganti systemctl lewat SSH
+      if (url.pathname === '/api/restart' && req.method === 'POST') {
+        try {
+          await restartService()
+          return json(res, 200, { ok: true })
+        } catch (e) {
+          return json(res, 409, { error: (e as Error).message })
+        }
+      }
+      // akun AI (login Claude/Grok, gateway api, key Merapi) diatur dari Pengaturan
+      if (url.pathname.startsWith('/api/accounts')) {
+        try {
+          const out = await accountsApi(req.method ?? 'GET', url.pathname.slice('/api/accounts'.length), await body(req))
+          hub.sourcesChanged()
+          return json(res, 200, out)
+        } catch (e) {
+          return json(res, e instanceof AccountError ? e.status : 400, { error: (e as Error).message })
+        }
+      }
       // gateway kredensial untuk bclaude: hanya lewat header Authorization (token di URL ikut tercatat di log proxy)
       if (url.pathname.startsWith('/api/gateway/') && req.method === 'GET') {
         if (!bearer(req.headers.authorization)) return json(res, 401, { error: 'Pakai header Authorization: Bearer' })
@@ -609,7 +667,7 @@ async function onMessage(c: Conn, m: ClientMessage) {
       if (!r) {
         const pid = liveElsewhere().get(m.sessionId)
         const p = hub.pref(m.sessionId)
-        return sendTo(c, { t: 'status', sessionId: m.sessionId, status: pid ? 'terminal' : 'closed', pending: [], model: p.model, effort: p.effort })
+        return sendTo(c, { t: 'status', sessionId: m.sessionId, status: pid ? 'terminal' : 'closed', pending: [], model: hub.shownModel(m.sessionId), effort: p.effort })
       }
       const last = m.lastSeq ?? 0
       const first = r.buffer.length ? (r.buffer[0] as { seq?: number }).seq ?? 1 : r.seq + 1
@@ -633,13 +691,25 @@ async function onMessage(c: Conn, m: ClientMessage) {
       const bad = badImages(m.images)
       if (bad) return sendTo(c, { t: 'error', ref: m.ref, sessionId: m.sessionId, message: bad })
       if (!text && !m.images?.length) return
+      // kirim ulang dengan ref yang sama (jaringan putus sebelum konfirmasi sampai): jangan jalankan dua kali, cukup konfirmasi lagi
+      if (seenRefs.has(m.ref)) {
+        const sid = seenRefs.get(m.ref) ?? m.sessionId
+        if (m.sessionId) c.subs.add(m.sessionId)
+        sendTo(c, { t: 'sent', ref: m.ref, sessionId: sid })
+        if (!m.sessionId && sid) sendTo(c, { t: 'started', ref: m.ref, sessionId: sid })
+        return
+      }
       if (m.sessionId) c.subs.add(m.sessionId)
       const err = hub.send({ ref: m.ref, sessionId: m.sessionId, cwd: m.cwd, text, images: m.images, model: m.model, effort: m.effort })
-      if (err) sendTo(c, { t: 'error', ref: m.ref, sessionId: m.sessionId, message: err })
-      return
+      if (err) return sendTo(c, { t: 'error', ref: m.ref, sessionId: m.sessionId, message: err })
+      seenRefs.set(m.ref, m.sessionId)
+      if (seenRefs.size > 500) seenRefs.delete(seenRefs.keys().next().value as string)
+      return sendTo(c, { t: 'sent', ref: m.ref, sessionId: m.sessionId })
     }
     case 'models':
-      return sendTo(c, { t: 'models', models: hub.models() })
+      // daftar yang ada dikirim sekarang juga; yang sudah basi dibaca ulang di belakang lalu disiarkan kalau berubah
+      void hub.registry.refreshAll(FRESH_MS)
+      return sendTo(c, hub.modelsMessage())
     case 'model': {
       const running = hub.runs.has(m.sessionId)
       const st = await hub.setModel(m.sessionId, m.model)
@@ -716,7 +786,9 @@ setInterval(() => {
 server.listen(PORT, HOST, () => {
   console.log(`itsvibes-server ${VERSION} di http://${HOST}:${PORT}`)
   startKeepalive()
+  hub.startModelRefresh()
   startXaiKeepalive()
+  startGptKeepalive()
   startCredSync()
   // kredensial diubah proses lain (agen lewat `itsvibes cred ...`): beri tahu semua tab Cred supaya daftarnya langsung berubah
   let credPing: ReturnType<typeof setTimeout> | null = null
@@ -730,6 +802,7 @@ server.listen(PORT, HOST, () => {
     }).unref()
   }
   startGrokProxy()
+  startGptProxy()
   // Chromium dinyalakan sejak awal supaya Playwright MCP milik sesi Claude langsung menemukan port CDP-nya
   if (BROWSER_ENABLED && browser.available) void browser.start()
   // hangatkan cache judul supaya daftar sesi pertama tidak lambat

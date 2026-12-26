@@ -16,12 +16,16 @@ export const PROJECTS_DIR = path.join(home, '.claude/projects')
 export const LIVE_DIR = path.join(home, '.claude/sessions')
 // unggahan dari HP dan cache (pratinjau Office, Chromium) ikut ITSVIBES_HOME
 export const UPLOADS_DIR = path.join(ITSVIBES_HOME, 'uploads')
+// gambar buatan sumber GPT (gptproxy.ts)
+export const GENERATED_DIR = path.join(ITSVIBES_HOME, 'generated')
 export const CACHE_DIR = path.join(ITSVIBES_HOME, 'cache')
 // Sumber Grok: Claude Code tetap yang menjalankan agen, tetapi bicara ke proxy penerjemah lokal (grokproxy.ts) yang meneruskan ke xAI
 export const GROK_PROXY_PORT = Number(process.env.ITSVIBES_GROK_PROXY_PORT ?? 6713)
 // rahasia per proses server: hanya proses claude anak itsvibes yang boleh memakai proxy
 export const GROK_PROXY_SECRET = crypto.randomBytes(24).toString('hex')
-export const GROK_DEFAULT_MODEL = process.env.ITSVIBES_GROK_MODEL ?? 'grok-4.7'
+// sumber GPT: penerjemah lokal yang sama polanya dengan Grok, ke backend ChatGPT memakai login akun (openai.ts, gptproxy.ts)
+export const GPT_PROXY_PORT = Number(process.env.ITSVIBES_GPT_PROXY_PORT ?? 6712)
+export const GPT_PROXY_SECRET = crypto.randomBytes(24).toString('hex')
 // hasil `expo export -p web` (deploy/build-web.sh); kosong = versi web belum dipasang
 export const WEB_DIR = process.env.ITSVIBES_WEB ?? path.join(STATE_DIR, 'web')
 export const DEFAULT_CWD = process.env.ITSVIBES_CWD ?? home

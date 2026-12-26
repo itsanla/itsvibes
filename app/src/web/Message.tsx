@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
-import { fullTime } from '../lib/format'
+import { itemTime } from '../lib/format'
 import { ZoomableImg } from './Lightbox'
 import Markdown from './Markdown'
 import { Drawer, I, copyText } from './ui'
@@ -46,7 +46,7 @@ export function Message({ item, sessionId }: { item: ChatItem; sessionId: string
   const c = useClient()
   const [done, setDone] = useState(false)
   const t = useTimeToggle()
-  const time = (t.own || c.showTimes(sessionId)) && 'ts' in item ? <div className="iv-time">{fullTime(item.ts)}</div> : null
+  const time = (t.own || c.showTimes(sessionId)) && 'ts' in item ? <div className="iv-time">{itemTime(item)}</div> : null
   switch (item.k) {
     case 'user':
       return (
@@ -79,7 +79,7 @@ export function Message({ item, sessionId }: { item: ChatItem; sessionId: string
     case 'thinking':
       return (
         <details className="iv-think">
-          <summary>Berpikir… {item.text.replace(/\s+/g, ' ').slice(0, 90)}</summary>
+          <summary>Berpikir… <span>{item.text.replace(/\s+/g, ' ').slice(0, 90)}</span></summary>
           <div>{item.text}</div>
         </details>
       )

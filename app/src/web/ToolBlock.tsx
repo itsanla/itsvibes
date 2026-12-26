@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { Tool, ToolResult } from '../lib/group'
 import { useEffect } from 'react'
 import { useClient } from '../lib/client'
+import { duration } from '../lib/format'
+import { useElapsed } from '../lib/useElapsed'
 import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { CodeBlock } from './Markdown'
 import { Drawer, I } from './ui'
@@ -23,6 +25,8 @@ function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) 
   const failed = !!r?.isError
   const pending = !r && running
   const edit = open ? parseEdit(t) : null
+  const live = useElapsed(pending ? Date.parse(t.ts) : undefined)
+  const took = r ? duration(Date.parse(r.ts) - Date.parse(t.ts)) : live
   return (
     <div className="iv-step">
       <button className={`iv-step-head${k.file ? ' file' : ''}${failed ? ' err' : ''}`} onClick={() => setOpen(true)}>
@@ -33,6 +37,7 @@ function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) 
           <span className="iv-diff"><i className="a">+{t.added ?? 0}</i><i className="d">-{t.removed ?? 0}</i></span>
         ) : null}
         {pending ? <span className="iv-spin" /> : null}
+        {took ? <span className="iv-took">{took}</span> : null}
       </button>
       {open ? (
         <Drawer wide title={failed ? 'Gagal' : pending ? k.doing : k.done} sub={toolLabel(t)} onClose={() => setOpen(false)}>

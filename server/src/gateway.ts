@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CLAUDE_BIN } from './config.ts'
-import { accountDir, extraAccounts, prepareAccount, sourceEnv, sourceList, sourceReady } from './sources.ts'
+import { accountDir, claudeSources, prepareAccount, sourceEnv, sourceList, sourceReady } from './sources.ts'
 import type { SourceId } from '../../shared/protocol.ts'
 
 // Gateway kredensial: Bima satu-satunya pemilik refresh token, mesin lain (laptop lewat `bclaude`) hanya menerima access token.
@@ -12,7 +12,7 @@ import type { SourceId } from '../../shared/protocol.ts'
 // Claude Code milik Bima yang memperbaruinya; yang keluar dari server cuma access token (berlaku sekitar 8 jam).
 
 export type OauthSource = SourceId
-export const oauthSources = (): OauthSource[] => ['personal', 'produk', ...extraAccounts().filter(a => a.type === 'claude').map(a => a.id)]
+export const oauthSources = (): OauthSource[] => claudeSources()
 
 // token yang dikirim ke klien minimal masih berlaku selama ini; lebih pendek dari itu, diperbarui dulu
 export const MIN_SERVE_MS = Number(process.env.ITSVIBES_GW_MIN_MIN ?? 60) * 60_000
@@ -160,6 +160,12 @@ export async function oauthFor(id: OauthSource): Promise<Oauth> {
   return p
 }
 
+// access token yang masih berlaku tanpa memicu pembaruan (untuk panggilan ringan); null bila hampir habis atau belum login
+export function peekAccessToken(id: OauthSource): string | null {
+  const o = readOauth(id)
+  return o && o.expiresAt - Date.now() > 5 * 60_000 ? o.accessToken : null
+}
+
 const isOauth = (s: string | null): s is OauthSource => s !== null && oauthSources().includes(s)
 
 // Isi yang dikirim ke klien. Refresh token sengaja tidak pernah disertakan.
@@ -185,8 +191,9 @@ export async function gatewayCredentials(source: string | null) {
 
 export function gatewaySources() {
   return sourceList().map(s => {
-    if (s.id === 'merapi') return { ...s, kind: 'env' as const }
+    if (s.id === 'merapi' || s.type === 'api') return { ...s, kind: 'env' as const }
     if (s.type === 'grok') return { ...s, kind: 'grok' as const }
+    if (s.type === 'gpt') return { ...s, kind: 'gpt' as const }
     const o = readOauth(s.id)
     return { ...s, kind: 'oauth' as const, plan: o?.subscriptionType ?? null, expiresInMin: o ? Math.round((o.expiresAt - Date.now()) / 60_000) : null }
   })

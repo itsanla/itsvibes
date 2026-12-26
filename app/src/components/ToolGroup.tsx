@@ -3,6 +3,8 @@ import { type ReactNode, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useClient } from '../lib/client'
 import type { Tool, ToolResult } from '../lib/group'
+import { duration } from '../lib/format'
+import { useElapsed } from '../lib/useElapsed'
 import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { C, mono } from '../lib/theme'
 import { BrowserCard } from './BrowserSheet'
@@ -66,6 +68,8 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
   const failed = !!r?.isError
   const pending = !r && running
   const edit = open ? parseEdit(t) : null
+  const live = useElapsed(pending ? Date.parse(t.ts) : undefined)
+  const took = r ? duration(Date.parse(r.ts) - Date.parse(t.ts)) : live
   return (
     <View style={s.step}>
       <View style={s.rail}>
@@ -78,6 +82,7 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
           <Text style={[s.target, k.file && { fontFamily: mono }]} numberOfLines={open ? undefined : 1}>{toolLabel(t)}</Text>
           <DiffCount t={t} />
           {pending ? <ActivityIndicator size="small" color={C.accent} /> : null}
+          {took ? <Text style={s.took}>{took}</Text> : null}
         </Pressable>
         {open ? (
           <>
@@ -121,6 +126,7 @@ const s = StyleSheet.create({
   stepHead: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   verb: { color: C.text, fontSize: 16 },
   target: { color: C.dim, fontSize: 15, flexShrink: 1 },
+  took: { color: C.faint, fontSize: 13, marginLeft: 'auto', fontVariant: ['tabular-nums'] },
   diff: { flexDirection: 'row', borderRadius: 6, overflow: 'hidden' },
   diffText: { fontSize: 13, fontWeight: '700', paddingHorizontal: 6, paddingVertical: 2 },
   box: { marginTop: 8, backgroundColor: C.code, borderRadius: 8, overflow: 'hidden' },

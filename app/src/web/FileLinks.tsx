@@ -28,6 +28,32 @@ export function FileChip({ path, children }: { path: string; children?: ReactNod
   )
 }
 
+// gambar buatan GPT tampil langsung di percakapan; klik untuk pratinjau
+export const isGenerated = (p: string) => /\/generated\/gpt-[\w-]+\.(?:png|jpeg|webp)$/.test(p)
+export function InlineImage({ path }: { path: string }) {
+  const c = useClient()
+  const [url, setUrl] = useState('')
+  const [err, setErr] = useState(false)
+  useEffect(() => {
+    let own = ''
+    let dead = false
+    c.fetchFile(path).then(
+      r => {
+        own = r.url
+        if (dead) URL.revokeObjectURL(own)
+        else setUrl(own)
+      },
+      () => !dead && setErr(true),
+    )
+    return () => {
+      dead = true
+      if (own) URL.revokeObjectURL(own)
+    }
+  }, [c, path])
+  if (err) return <FileChip path={path} />
+  return <FileChip path={path}>{url ? <img className="iv-gen" src={url} alt="Gambar buatan GPT" /> : 'Memuat gambar…'}</FileChip>
+}
+
 // teks polos dengan path yang bisa diklik
 export function Linkified({ text }: { text: string }) {
   const parts = splitPaths(text)

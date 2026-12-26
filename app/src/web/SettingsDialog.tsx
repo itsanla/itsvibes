@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { useClient } from '../lib/client'
 import Notifier from '../lib/notifier'
+import AccountsSection from './AccountsSection'
 import AiControls from './AiControls'
 import { Dialog, copyText, setUI } from './ui'
 
@@ -23,15 +24,12 @@ export default function SettingsDialog() {
   const perm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
 
   return (
-    <Dialog title="Pengaturan" onClose={close}>
+    <Dialog title="Pengaturan" onClose={close} width={980}>
+     <div className="iv-settings-grid">
       <div className="iv-sec">
         <h5>Server</h5>
         <div className="iv-line"><span>Alamat</span><span>{c.url}</span></div>
         <div className="iv-line"><span>Koneksi</span><span>{c.conn === 'online' ? 'Tersambung' : c.conn === 'unauthorized' ? 'Token tidak berlaku' : c.conn === 'connecting' ? 'Menyambung…' : 'Terputus'}</span></div>
-      </div>
-
-      <div className="iv-sec">
-        <AiControls />
       </div>
 
       <div className="iv-sec">
@@ -43,6 +41,14 @@ export default function SettingsDialog() {
         <div style={{ marginTop: 8 }}>
           <button className="iv-btn" onClick={() => void c.setNotifier(!st?.enabled)}>{st?.enabled ? 'Matikan notifikasi' : 'Nyalakan notifikasi'}</button>
         </div>
+      </div>
+
+      <div className="iv-sec full">
+        <AiControls />
+      </div>
+
+      <div className="iv-sec full">
+        <AccountsSection />
       </div>
 
       <div className="iv-sec">
@@ -62,7 +68,7 @@ export default function SettingsDialog() {
         </label>
       </div>
 
-      <div className="iv-sec">
+      <div className="iv-sec full">
         <h5>Perangkat</h5>
         <p>Untuk memasangkan browser atau HP lain, buat kode di sini lalu masukkan di layar pairing perangkat itu. Tidak perlu membuka terminal Bima.</p>
         {code ? (
@@ -85,6 +91,7 @@ export default function SettingsDialog() {
           <button className="iv-btn danger" onClick={() => setConfirm(true)}>Putuskan perangkat ini</button>
         )}
       </div>
+     </div>
       <p style={{ textAlign: 'center', color: 'var(--faint)', fontSize: 12 }}>itsvibes {Constants.expoConfig?.version ?? ''} (web desktop)</p>
     </Dialog>
   )

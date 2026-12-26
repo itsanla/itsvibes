@@ -1,42 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Text } from 'react-native'
-import type { EffortLevel, ModelOption } from '../../../shared/protocol'
+import type { EffortLevel, ModelOption, SourceId } from '../../../shared/protocol'
+import { useClient } from '../lib/client'
+import { EFFORTS, currentModel, effortLabel, isMainModel, modelLabel, needsCredit, noModelsText } from '../lib/models'
 import { C } from '../lib/theme'
 import Icon from './Icon'
 import Sheet, { Group, Row, SectionLabel } from './Sheet'
 
-const FALLBACK: ModelOption[] = [
-  { value: 'default', displayName: 'Default', description: 'Ikut pengaturan Claude Code di Bima' },
-  { value: 'opus', displayName: 'Opus', description: '' },
-  { value: 'sonnet', displayName: 'Sonnet', description: '' },
-  { value: 'haiku', displayName: 'Haiku', description: '' },
-]
+export { effortLabel, modelLabel }
 
-export const EFFORTS: { value: EffortLevel; label: string; hint: string }[] = [
-  { value: 'low', label: 'Rendah', hint: 'Paling cepat dan hemat' },
-  { value: 'medium', label: 'Sedang', hint: 'Seimbang' },
-  { value: 'high', label: 'Tinggi', hint: 'Berpikir lebih dalam' },
-  { value: 'xhigh', label: 'Ekstra', hint: 'Untuk tugas yang rumit' },
-  { value: 'max', label: 'Maks', hint: 'Paling teliti, paling lambat' },
-]
-
-export const effortLabel = (e?: EffortLevel) => EFFORTS.find(x => x.value === e)?.label
-
-// "claude-opus-5-5" -> "Opus 5.5", "claude-haiku-4-5-20251001" -> "Haiku 4.5"
-export function modelLabel(value: string | undefined, models: ModelOption[]): string {
-  if (!value || value === 'default') return 'Default'
-  const known = models.find(m => m.value === value)
-  if (known) return known.displayName
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(value)
-  if (m) return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}`
-  return value
-}
-
-const needsCredit = (m: ModelOption) => /fable/i.test(m.value) || /kredit|usage credit/i.test(m.description)
-
-export default function ModelSheet({ visible, onClose, models, model, effort, onModel, onEffort }: {
+export default function ModelSheet({ visible, onClose, source, models: list, model, effort, onModel, onEffort }: {
   visible: boolean
   onClose: () => void
+  source?: SourceId
   models: ModelOption[]
   model?: string
   effort?: EffortLevel
@@ -44,10 +20,14 @@ export default function ModelSheet({ visible, onClose, models, model, effort, on
   onEffort: (v: EffortLevel | 'default') => void
 }) {
   const [page, setPage] = useState<'models' | 'effort'>('models')
-  const list = models.length ? models : FALLBACK
-  const main = list.filter(m => !m.more && !m.value.startsWith('claude-'))
-  const versions = list.filter(m => m.more || m.value.startsWith('claude-'))
-  const current = list.some(m => m.value === model) ? model : 'default'
+  const c = useClient()
+  // membuka pemilih model meminta server membaca ulang daftar yang sudah basi
+  useEffect(() => {
+    if (visible) c.requestModels()
+  }, [c, visible])
+  const main = list.filter(isMainModel)
+  const versions = list.filter(m => !isMainModel(m))
+  const current = currentModel(model, list)
   const chosen = list.find(m => m.value === current)
   const levels = chosen?.efforts?.length ? EFFORTS.filter(e => chosen.efforts!.includes(e.value)) : EFFORTS
   const close = () => {
@@ -86,7 +66,7 @@ export default function ModelSheet({ visible, onClose, models, model, effort, on
 
   return (
     <Sheet visible={visible} onClose={close} title="Pilih model">
-      <Group>{rows(main)}</Group>
+      {main.length ? <Group>{rows(main)}</Group> : <Text style={{ color: C.dim, fontSize: 14, padding: 12 }}>{noModelsText(source && c.modelStatus[source]?.error)}</Text>}
       {chosen?.supportsEffort !== false ? (
         <Group>
           <Row
@@ -97,7 +77,7 @@ export default function ModelSheet({ visible, onClose, models, model, effort, on
       ) : null}
       {versions.length ? (
         <>
-          <SectionLabel>{list.some(m => m.source === 'merapi') ? 'Versi lain' : 'Model lainnya'}</SectionLabel>
+          <SectionLabel>Versi lain</SectionLabel>
           <Group>{rows(versions)}</Group>
         </>
       ) : null}
