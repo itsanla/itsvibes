@@ -7,8 +7,11 @@ import { duration } from '../lib/format'
 import { useElapsed } from '../lib/useElapsed'
 import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
 import { C, mono } from '../lib/theme'
+import { splitPaths } from '../lib/filepaths'
+import { commandLines, outputLines } from '../lib/termColors'
 import { BrowserCard } from './BrowserSheet'
 import { LinkedText } from './FileViewer'
+import { CodeLinesText } from './CodeText'
 import Icon from './Icon'
 import Sheet from './Sheet'
 
@@ -68,6 +71,10 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
   const failed = !!r?.isError
   const pending = !r && running
   const edit = open ? parseEdit(t) : null
+  const shell = /^(Bash|PowerShell)$/.test(t.name)
+  const input = t.detail ?? t.input
+  // teks yang memuat path berkas tetap tampil sebagai tautan yang bisa diketuk
+  const plain = (x: string) => splitPaths(x).length === 1
   const live = useElapsed(pending ? Date.parse(t.ts) : undefined)
   const took = r ? duration(Date.parse(r.ts) - Date.parse(t.ts)) : live
   return (
@@ -86,8 +93,8 @@ function Step({ t, r, last, running }: { t: Tool; r?: ToolResult; last: boolean;
         </Pressable>
         {open ? (
           <>
-            {edit ? <DiffBox del={edit.del} add={edit.add} /> : <Box label={/^(Bash|PowerShell)$/.test(t.name) ? 'perintah' : 'masukan'} text={t.detail ?? t.input} />}
-            {r ? <Box label={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed} /> : pending ? <Text style={s.wait}>Menunggu keluaran…</Text> : null}
+            {edit ? <DiffBox del={edit.del} add={edit.add} /> : <Box label={shell ? 'perintah' : 'masukan'} text={input}>{shell && plain(input) ? <CodeLinesText lines={commandLines(input)} style={s.code} /> : undefined}</Box>}
+            {r ? <Box label={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed}>{r.text && !failed && plain(r.text) ? <CodeLinesText lines={outputLines(r.text, shell ? input : toolLabel(t))} style={s.code} /> : undefined}</Box> : pending ? <Text style={s.wait}>Menunggu keluaran…</Text> : null}
           </>
         ) : null}
       </View>

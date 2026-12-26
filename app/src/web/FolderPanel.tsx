@@ -4,10 +4,11 @@ import type { FolderShortcut } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
 import { RowMenu, errText, openFolder, sessionHere } from './FolderParts'
+import { openCode } from './project'
 import { I, copyText } from './ui'
 
 // Mode Folder di sidebar: hanya daftar pintasan folder (tersimpan di Bima, sama di semua perangkat).
-// Isi folder dan berkasnya tampil di area utama (FolderView), seperti drive.
+// Isi folder dan berkasnya tampil di area utama (FolderView), seperti drive. Pintasan berformat kode membuka mode Kode (CodePanel dan CodeView).
 
 export default function FolderPanel() {
   const c = useClient()
@@ -93,6 +94,8 @@ export default function FolderPanel() {
     reorder(ids)
   }
 
+  const openShortcut = (s: FolderShortcut) => (s.code ? openCode(s.path) : openFolder(s.path))
+
   if (missing) {
     return (
       <div className="iv-list">
@@ -158,7 +161,7 @@ export default function FolderPanel() {
                 setDrag(null)
                 setOver(null)
               }}
-              onClick={() => openFolder(s.path)}
+              onClick={() => openShortcut(s)}
               onDoubleClick={() => {
                 setDraft(s.label)
                 setEditing(s.id)
@@ -166,11 +169,11 @@ export default function FolderPanel() {
               onKeyDown={e => {
                 if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault()
-                  openFolder(s.path)
+                  openShortcut(s)
                 }
               }}
             >
-              <span className="iv-tree-ico" style={{ color: 'var(--accent)', marginLeft: 6 }}><I n="folder" s={16} /></span>
+              <span className="iv-tree-ico" style={{ color: 'var(--accent)', marginLeft: 6 }}><I n={s.code ? 'code' : 'folder'} s={16} /></span>
               <span className="iv-tree-name">
                 {editing === s.id ? (
                   <input
@@ -205,6 +208,9 @@ export default function FolderPanel() {
                     <>
                       <button className="iv-pop-item" onClick={() => { sessionHere(s.path); close() }}><span><span className="n">Buka sesi di sini</span><small>{shortPath(s.path)}</small></span></button>
                       <button className="iv-pop-item" onClick={() => { setDraft(s.label); setEditing(s.id); close() }}><span className="n">Ubah nama</span></button>
+                      <button className="iv-pop-item" onClick={() => { close(); c.formatFolder(s.id, !s.code).then(setList, fail) }}>
+                        <span><span className="n">{s.code ? 'Ubah ke format folder' : 'Ubah ke format kode'}</span><small>{s.code ? 'Dibuka sebagai isi folder biasa' : 'Dibuka dengan pohon berkas dan editor'}</small></span>
+                      </button>
                       {i > 0 ? <button className="iv-pop-item" onClick={() => { move(s.id, -1); close() }}><span className="n">Pindah ke atas</span></button> : null}
                       {i < list.length - 1 ? <button className="iv-pop-item" onClick={() => { move(s.id, 1); close() }}><span className="n">Pindah ke bawah</span></button> : null}
                       <button className="iv-pop-item" onClick={() => { copyText(s.path); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>

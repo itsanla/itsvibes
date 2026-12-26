@@ -73,6 +73,12 @@ export function openCode(root: string) {
   router.replace(codeUrl(root, lastCodeFile(root)))
 }
 
+// tombol "Kembali ke folder" di mode Kode
+export function leaveCode(root: string) {
+  setSide({ mode: 'folder' })
+  openFolder(root.replace(/\/+$/, '') || '/')
+}
+
 // ---------- riwayat Drive, seperti tombol mundur/maju di browser berkas ----------
 // pindah lewat openFolder menambah entri; mundur/maju (dan tombol back Android) hanya berjalan di dalamnya
 

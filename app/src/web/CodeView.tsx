@@ -5,8 +5,8 @@ import { useClient } from '../lib/client'
 import { canPreview, isImage } from '../lib/filepaths'
 import { toLines } from '../lib/codeLines'
 import { FilePreview } from './FileLinks'
-import { errText, openFolder } from './FolderParts'
-import { codeUrl, rememberCodeFile } from './project'
+import { errText } from './FolderParts'
+import { codeUrl, leaveCode, rememberCodeFile } from './project'
 import { TerminalButton } from './Terminal'
 import { I, copyText, setUI, useUI } from './ui'
 
@@ -136,6 +136,7 @@ export default function CodeView() {
     <div className="iv-col">
       <div className="iv-head iv-fv-head">
         {!ui.sidebarOpen ? <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: true })} title="Tampilkan sidebar (Ctrl+B)"><I n="sidebar" /></button> : null}
+        {!ui.sidebarOpen ? <button className="iv-btn-mini" onClick={() => leaveCode(root)}><I n="arrowLeft" s={14} /> Kembali ke folder</button> : null}
         <div className="iv-fv-bar">
           <nav className="iv-fv-crumbs" aria-label="Lokasi berkas">
             <span className="iv-fv-crumb" title={root}>{base(rootClean) || '/'}</span>
@@ -154,7 +155,6 @@ export default function CodeView() {
             : <button className="iv-btn-mini" onClick={() => startEdit(file)} title="Edit isi berkas ini"><I n="pencil" s={14} /> Edit</button>
         ) : null}
         <TerminalButton cwd={rootClean} />
-        <button className="iv-btn-mini" onClick={() => { setUI({ sideMode: 'folder' }); openFolder(rootClean) }} title="Lihat project ini sebagai Drive">Buka di Drive</button>
         <button className="iv-icon-btn" onClick={() => setTick(t => t + 1)} title="Muat ulang isi berkas"><I n="refresh" s={16} /></button>
       </div>
       {shown.length ? (

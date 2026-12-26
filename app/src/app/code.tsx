@@ -15,7 +15,7 @@ import { type Line, toLines } from '../lib/codeLines'
 import { drawer } from '../lib/drawer'
 import { canPreview, isImage } from '../lib/filepaths'
 import { codeUrl, rememberCodeFile } from '../lib/projects'
-import { openFolder, setSide } from '../lib/side'
+import { leaveCode, setSide } from '../lib/side'
 import { C, mono } from '../lib/theme'
 
 // Mode Kode di HP, pasangan CodeView versi web: berkas terbuka sebagai tab, isinya berbaris dan berwarna seperti editor (hanya membaca).
@@ -112,7 +112,7 @@ export default function CodeScreen() {
   const [edit, setEdit] = useState(false)
   const [term, setTerm] = useState<string | null>(null)
 
-  // layar ini membuka tab Kode di sidebar, juga saat dibuka dari tombol Project
+  // layar ini membuka pohon berkas di sidebar, juga saat dibuka dari tombol Project
   useEffect(() => {
     if (root) setSide({ mode: 'kode', codeRoot: root })
   }, [root])
@@ -194,14 +194,14 @@ export default function CodeScreen() {
         </View>
       ) : null}
 
-      {file ? <FileCode key={file} path={file} tick={tick} /> : <Text style={s.note}>Pilih berkas di tab Kode pada sidebar untuk melihat isinya.</Text>}
+      {file ? <FileCode key={file} path={file} tick={tick} /> : <Text style={s.note}>Pilih berkas di sidebar untuk melihat isinya.</Text>}
 
       <Sheet visible={menu} onClose={() => setMenu(false)} title={file ? base(file) : base(rootClean)}>
         <Group>
           {editable ? <Row first title="Edit berkas ini" onPress={() => { setMenu(false); setEdit(true) }} /> : null}
           {file ? <Row first={!editable} title="Salin path berkas" subtitle={rel} onPress={() => { setMenu(false); void Clipboard.setStringAsync(file); c.showToast('Path berkas disalin') }} /> : null}
           {c.terminalEnabled ? <Row first={!file} title="Buka terminal di project" onPress={() => { setMenu(false); setTerm(rootClean) }} /> : null}
-          <Row first={!file && !c.terminalEnabled} title="Buka di Drive" subtitle="Lihat project ini sebagai folder" onPress={() => { setMenu(false); setSide({ mode: 'folder' }); openFolder(rootClean) }} />
+          <Row first={!file && !c.terminalEnabled} title="Kembali ke folder" subtitle="Lihat project ini sebagai folder" onPress={() => { setMenu(false); leaveCode(rootClean) }} />
           <Row last title="Muat ulang isi berkas" onPress={() => { setMenu(false); setTick(t => t + 1) }} />
         </Group>
       </Sheet>

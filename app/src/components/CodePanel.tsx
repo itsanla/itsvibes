@@ -6,7 +6,7 @@ import { useClient } from '../lib/client'
 import { drawer } from '../lib/drawer'
 import { shortPath } from '../lib/format'
 import { codeUrl } from '../lib/projects'
-import { useSide } from '../lib/side'
+import { leaveCode, useSide } from '../lib/side'
 import { C } from '../lib/theme'
 import { errText } from './FolderPanel'
 import GitMark from './GitMark'
@@ -119,10 +119,14 @@ export default function CodePanel() {
   }
 
   if (!root) {
-    return <Text style={[s.noteText, { padding: 16, lineHeight: 20 }]}>Belum ada project. Hubungkan path project dari menu titik tiga di sebuah sesi.</Text>
+    return <Text style={[s.noteText, { padding: 16, lineHeight: 20 }]}>Belum ada project. Buka pintasan berformat kode di tab Folder, atau hubungkan path project dari menu titik tiga di sebuah sesi.</Text>
   }
   return (
     <View style={{ flex: 1 }}>
+      <Pressable style={s.back} onPress={() => leaveCode(root)}>
+        <View style={{ transform: [{ rotate: '180deg' }] }}><Icon name="chevronRight" size={16} color={C.text} /></View>
+        <Text style={s.backText}>Kembali ke folder</Text>
+      </Pressable>
       <View style={s.bar}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.rootName} numberOfLines={1}>{root.replace(/\/+$/, '').split('/').pop() || '/'}</Text>
@@ -147,6 +151,8 @@ export default function CodePanel() {
 }
 
 const s = StyleSheet.create({
+  back: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: C.panel2, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 12, marginBottom: 10 },
+  backText: { color: C.text, fontSize: 14, fontWeight: '600' },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 14, paddingBottom: 8 },
   rootName: { color: C.text, fontSize: 15, fontWeight: '700' },
   rootPath: { color: C.faint, fontSize: 12, marginTop: 1 },

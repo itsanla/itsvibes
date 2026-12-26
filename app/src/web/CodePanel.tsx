@@ -4,7 +4,7 @@ import type { TreeListing } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
 import { GitMark, errText, join } from './FolderParts'
-import { codeUrl } from './project'
+import { codeUrl, leaveCode } from './project'
 import { I, useUI } from './ui'
 
 // Mode Kode di sidebar: hanya pohon berkas project, seperti panel Explorer di VS Code. Isi berkas tampil di area utama (CodeView).
@@ -117,10 +117,11 @@ export default function CodePanel() {
   }
 
   if (!root) {
-    return <div className="iv-list"><div className="iv-tree-note" style={{ display: 'block', padding: '16px 10px' }}>Belum ada project. Hubungkan path project dari menu titik tiga di kolom ketik sebuah sesi.</div></div>
+    return <div className="iv-list"><div className="iv-tree-note" style={{ display: 'block', padding: '16px 10px' }}>Belum ada project. Buka pintasan berformat kode di tab Folder, atau hubungkan path project dari menu titik tiga di kolom ketik sebuah sesi.</div></div>
   }
   return (
     <>
+      <div className="iv-folder-bar" style={{ marginBottom: 8 }}><button className="iv-btn-mini" onClick={() => leaveCode(root)}><I n="arrowLeft" s={14} /> Kembali ke folder</button></div>
       <div className="iv-folder-bar">
         <div className="iv-code-root" title={root}>
           <b>{root.replace(/\/+$/, '').split('/').pop() || '/'}</b>

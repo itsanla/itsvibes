@@ -73,11 +73,11 @@ input, textarea { font: inherit; color: inherit; }
 .iv-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 8px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .iv-tabs button:hover { color: var(--text); }
 .iv-tabs button.on { background: var(--panel2); color: var(--text); }
-.iv-tabs5 { gap: 2px; padding: 3px; }
-.iv-tabs5 button { position: relative; flex-direction: column; gap: 2px; padding: 6px 0 5px; min-width: 0; font-size: 11px; letter-spacing: .1px; }
-.iv-tabs5 button span:not(.iv-tab-badge) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.iv-tabs5 button.on svg { color: var(--accent); }
-.iv-tabs5 .iv-tab-badge { position: absolute; top: 2px; right: 4px; min-width: 15px; height: 15px; font-size: 10px; padding: 0 4px; }
+.iv-tabs-ico { gap: 2px; padding: 3px; }
+.iv-tabs-ico button { position: relative; flex-direction: column; gap: 2px; padding: 6px 0 5px; min-width: 0; font-size: 11px; letter-spacing: .1px; }
+.iv-tabs-ico button span:not(.iv-tab-badge) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iv-tabs-ico button.on svg { color: var(--accent); }
+.iv-tabs-ico .iv-tab-badge { position: absolute; top: 2px; right: 4px; min-width: 15px; height: 15px; font-size: 10px; padding: 0 4px; }
 .iv-term-ico { flex: none; width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--panel2); color: var(--accent); }
 .iv-item:hover .iv-item-rename + .iv-item-rename { display: inline-flex; }
 .iv-term.iv-term-full { flex: 1; height: auto; min-height: 0; border-top: 0; }
@@ -285,7 +285,9 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-pre .iv-copy { top: 6px; right: 6px; opacity: 0; }
 .iv-pre:hover .iv-copy { opacity: 1; }
 .iv-pre .lbl { position: absolute; top: 6px; left: 12px; font-size: 11px; color: var(--faint); font-family: var(--sans); pointer-events: none; }
-.iv-pre.has-lbl pre { padding-top: 26px; }
+/* label di luar area gulir, supaya isi tidak lewat di belakangnya */
+.iv-pre.has-lbl { padding-top: 26px; background: var(--code); border: 1px solid var(--border); border-radius: 10px; }
+.iv-pre.has-lbl pre { padding-top: 2px; border: 0; }
 
 /* ---------- request cards ---------- */
 .iv-req { border: 1px solid var(--warn); background: #2a2618; border-radius: 14px; padding: 14px 16px; margin: 10px 0 14px; }
@@ -428,6 +430,7 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-md code { font: 13px var(--mono); background: var(--code); border: 1px solid #2c2c2c; border-radius: 6px; padding: 1px 5px; }
 .iv-md .iv-pre code { background: none; border: 0; padding: 0; }
 .iv-md .iv-pre pre { padding-top: 30px; }
+.iv-md .iv-pre.has-lbl pre { padding-top: 4px; }
 .iv-md .iv-pre .lbl { font-size: 11.5px; }
 .iv-md .tbl { overflow-x: auto; margin: .7em 0; } .iv-md table { border-collapse: collapse; font-size: 14px; } .iv-md th, .iv-md td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; } .iv-md th { background: var(--card); }
 .iv-md img { max-width: 100%; border-radius: 8px; }
@@ -439,6 +442,7 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .hljs-comment, .hljs-quote, .hljs-meta { color: #8b949e; font-style: italic; }
 .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-symbol, .hljs-bullet { color: #ffa657; }
 .hljs-deletion { color: #ffa198; background: #490202; } .hljs-addition { background: #04260f; }
+.hljs-path { color: #7ee787; } .hljs-lnum { color: var(--faint); } .hljs-bad { color: var(--err); } .hljs-good { color: var(--ok); }
 .hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }
 .iv-dl { white-space: pre; padding: 0 4px; margin: 0 -4px; } .iv-dl.a { background: var(--add); color: #b7f0c8; } .iv-dl.d { background: var(--del); color: #ffc2c2; }
 

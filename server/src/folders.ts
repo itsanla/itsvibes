@@ -107,6 +107,16 @@ export function renameShortcut(id: string, rawLabel: unknown): FolderShortcut[] 
   return writeShortcuts(list)
 }
 
+// format pintasan: folder biasa atau kode
+export function formatShortcut(id: string, code: boolean): FolderShortcut[] {
+  const list = readShortcuts()
+  const s = list.find(x => x.id === id)
+  if (!s) throw new FolderError(404, 'Pintasan tidak ditemukan')
+  if (code) s.code = true
+  else delete s.code
+  return writeShortcuts(list)
+}
+
 export function removeShortcut(id: string): FolderShortcut[] {
   const list = readShortcuts()
   if (!list.some(x => x.id === id)) throw new FolderError(404, 'Pintasan tidak ditemukan')
@@ -312,7 +322,7 @@ export async function foldersApi(method: string, url: URL, input: Record<string,
     }
     if (url.pathname === '/api/folders/order' && method === 'PUT') return [200, orderShortcuts(input.ids)]
     const m = /^\/api\/folders\/([0-9a-f]{8})$/.exec(url.pathname)
-    if (m && method === 'PATCH') return [200, renameShortcut(m[1], input.label)]
+    if (m && method === 'PATCH') return [200, typeof input.code === 'boolean' ? formatShortcut(m[1], input.code) : renameShortcut(m[1], input.label)]
     if (m && method === 'DELETE') return [200, removeShortcut(m[1])]
     return [404, { error: 'Tidak ada' }]
   } catch (e) {

@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
 import { Text, type TextStyle } from 'react-native'
 import type { Line } from '../lib/codeLines'
+import { C } from '../lib/theme'
 
 // Warna potongan kode hasil lowlight (kelas hljs-*) untuk Text di HP, palet sama dengan CSS web (styles.ts, tema gelap GitHub).
 // Urutan aturan mengikuti CSS: aturan yang lebih bawah menang bila satu potongan punya beberapa kelas.
@@ -14,6 +15,10 @@ const RULES: [string[], TextStyle][] = [
   [['variable', 'template-variable', 'params', 'symbol', 'bullet'], { color: '#ffa657' }],
   [['deletion'], { color: '#ffa198', backgroundColor: '#490202' }],
   [['addition'], { backgroundColor: '#04260f' }],
+  [['path'], { color: '#7ee787' }],
+  [['lnum'], { color: C.faint }],
+  [['bad'], { color: C.err }],
+  [['good'], { color: C.ok }],
   [['emphasis'], { fontStyle: 'italic' }],
   [['strong'], { fontWeight: '700' }],
 ]

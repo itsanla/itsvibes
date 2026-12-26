@@ -331,6 +331,10 @@ class Client {
   renameFolder(id: string, label: string) {
     return this.api<FolderShortcut[]>(`/api/folders/${id}`, 'PATCH', { label })
   }
+  // code: pintasan dibuka sebagai kode, bukan folder biasa
+  formatFolder(id: string, code: boolean) {
+    return this.api<FolderShortcut[]>(`/api/folders/${id}`, 'PATCH', { code })
+  }
   orderFolders(ids: string[]) {
     return this.api<FolderShortcut[]>('/api/folders/order', 'PUT', { ids })
   }

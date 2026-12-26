@@ -8,7 +8,6 @@ import CredPanel from './CredPanel'
 import FolderPanel from './FolderPanel'
 import TerminalPanel from './TerminalPanel'
 import { getLast } from './last'
-import { codeUrl, lastCodeFile } from './project'
 import { Dialog, I, setUI, useUI } from './ui'
 
 function bucket(ms: number): string {
@@ -126,11 +125,6 @@ export default function Sidebar() {
     const folder = getLast().folder
     router.push(folder ? `/folder?path=${encodeURIComponent(folder)}` : '/folder')
   }
-  // tab Kode: project yang terakhir dibuka (ada setelah tombol Project ditekan), berkas terakhirnya ikut dibuka lewat openCode
-  const showKode = () => {
-    setUI({ sideMode: 'kode' })
-    if (!path.startsWith('/code') && ui.codeRoot) router.push(codeUrl(ui.codeRoot, lastCodeFile(ui.codeRoot)))
-  }
   const showCred = () => {
     setUI({ sideMode: 'cred' })
     if (!path.startsWith('/cred')) router.push('/cred?new=1')
@@ -141,6 +135,7 @@ export default function Sidebar() {
     if (!path.startsWith('/terminal')) router.push('/terminal')
   }
   const folderMode = ui.sideMode !== 'sesi'
+  const inFolder = ui.sideMode === 'folder' || ui.sideMode === 'kode' // mode Kode adalah bagian dari tab Folder
   // sesi yang prosesnya hidup (titik di daftar sesi), ditandai di tab Sesi selama mode Folder supaya tidak terlewat
   const live = c.sessions.filter(s => s.pending > 0 || ['running', 'starting', 'waiting', 'idle'].includes(s.status))
   const asking = live.filter(s => s.pending > 0 || s.status === 'waiting').length
@@ -162,19 +157,18 @@ export default function Sidebar() {
         )}
         <button className="iv-icon-btn" onClick={() => setUI({ sidebarOpen: false })} title="Sembunyikan sidebar (Ctrl+B)"><I n="sidebar" /></button>
       </div>
-      {/* lima tab: ikon di atas label kecil, supaya tetap lega di sidebar sempit */}
-      <div className="iv-tabs iv-tabs5" role="tablist">
+      {/* empat tab: ikon di atas label kecil, supaya tetap lega di sidebar sempit */}
+      <div className="iv-tabs iv-tabs-ico" role="tablist">
         <button role="tab" aria-selected={!folderMode} className={folderMode ? '' : 'on'} onClick={showSesi} title={folderMode && live.length ? liveTitle : 'Sesi'}>
           <I n="chat" s={17} />
           <span>Sesi</span>
           {folderMode && live.length ? <span className={`iv-tab-badge${asking ? ' warn' : working ? ' run' : ''}`}>{live.length}</span> : null}
         </button>
-        <button role="tab" aria-selected={ui.sideMode === 'folder'} className={ui.sideMode === 'folder' ? 'on' : ''} onClick={showFolder} title="Folder"><I n="folder" s={17} /><span>Folder</span></button>
-        <button role="tab" aria-selected={ui.sideMode === 'kode'} className={ui.sideMode === 'kode' ? 'on' : ''} onClick={showKode} title={ui.codeRoot ?? 'Kode'}><I n="code" s={17} /><span>Kode</span></button>
+        <button role="tab" aria-selected={inFolder} className={inFolder ? 'on' : ''} onClick={showFolder} title="Folder"><I n="folder" s={17} /><span>Folder</span></button>
         <button role="tab" aria-selected={ui.sideMode === 'cred'} className={ui.sideMode === 'cred' ? 'on' : ''} onClick={showCred} title="Cred"><I n="key" s={17} /><span>Cred</span></button>
         <button role="tab" aria-selected={ui.sideMode === 'terminal'} className={ui.sideMode === 'terminal' ? 'on' : ''} onClick={showTerminal} title="Terminal"><I n="terminal" s={17} /><span>Terminal</span></button>
       </div>
-      {ui.sideMode === 'folder' ? <FolderPanel /> : ui.sideMode === 'kode' ? (ui.codeRoot ? <CodePanel /> : <NoProject />) : ui.sideMode === 'cred' ? <CredPanel /> : ui.sideMode === 'terminal' ? <TerminalPanel /> : (<>
+      {ui.sideMode === 'kode' && ui.codeRoot ? <CodePanel /> : inFolder ? <FolderPanel /> : ui.sideMode === 'cred' ? <CredPanel /> : ui.sideMode === 'terminal' ? <TerminalPanel /> : (<>
       <button className="iv-new" onClick={newSession}>
         <I n="plus" s={18} w={2.4} /> Sesi baru <span className="iv-kbd">Ctrl+Shift+O</span>
       </button>
@@ -303,16 +297,5 @@ export default function Sidebar() {
         </Dialog>
       ) : null}
     </aside>
-  )
-}
-
-// tab Kode sebelum ada project yang dibuka
-function NoProject() {
-  return (
-    <div className="iv-list">
-      <div className="iv-tree-note" style={{ display: 'block', padding: '12px 10px', lineHeight: 1.55 }}>
-        Belum ada project. Buka lewat tombol Project di kolom ketik sesi, atau dari menu folder di tab Folder.
-      </div>
-    </div>
   )
 }

@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { Tool, ToolResult } from '../lib/group'
-import { useEffect } from 'react'
 import { useClient } from '../lib/client'
 import { duration } from '../lib/format'
 import { useElapsed } from '../lib/useElapsed'
 import { isBrowserTool, kindOf, parseEdit, summarize, toolLabel } from '../lib/tools'
+import type { Line } from '../lib/codeLines'
+import { fenceLines } from '../lib/codeLines'
+import { commandLines, outputLines } from '../lib/termColors'
+import { Linkified } from './FileLinks'
 import { CodeBlock } from './Markdown'
 import { Drawer, I } from './ui'
 
@@ -19,12 +22,31 @@ function Diff({ del, add }: { del: string; add: string }) {
   )
 }
 
+// path di dalam potongan berwarna tetap bisa diklik
+function Colored({ lines }: { lines: Line[] }) {
+  return <>{lines.map((l, i) => <Fragment key={i}>{i ? '\n' : ''}{l.map((t, j) => (t.cls ? <span key={j} className={t.cls}><Linkified text={t.text} /></span> : <Linkified key={j} text={t.text} />))}</Fragment>)}</>
+}
+
+function StepDetail({ t, r, failed, pending }: { t: Tool; r?: ToolResult; failed: boolean; pending: boolean }) {
+  const shell = /^(Bash|PowerShell)$/.test(t.name)
+  const text = t.detail ?? t.input
+  const edit = parseEdit(t)
+  const input = useMemo(() => (shell ? commandLines(text) : fenceLines(text, /^\s*[[{]/.test(text) ? 'json' : undefined)), [shell, text])
+  const result = failed ? '' : r?.text ?? ''
+  const output = useMemo(() => (result ? outputLines(result, shell ? text : toolLabel(t)) : null), [result, shell, text, t])
+  return (
+    <div className="iv-wrap">
+      {edit ? <Diff del={edit.del} add={edit.add} /> : <CodeBlock lang={shell ? 'perintah' : 'masukan'} text={text}><Colored lines={input} /></CodeBlock>}
+      {r ? <CodeBlock lang={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed}>{output ? <Colored lines={output} /> : undefined}</CodeBlock> : pending ? <div className="iv-wait"><span className="iv-spin" /> Menunggu keluaran…</div> : null}
+    </div>
+  )
+}
+
 function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) {
   const [open, setOpen] = useState(false)
   const k = kindOf(t.name)
   const failed = !!r?.isError
   const pending = !r && running
-  const edit = open ? parseEdit(t) : null
   const live = useElapsed(pending ? Date.parse(t.ts) : undefined)
   const took = r ? duration(Date.parse(r.ts) - Date.parse(t.ts)) : live
   return (
@@ -41,10 +63,7 @@ function Step({ t, r, running }: { t: Tool; r?: ToolResult; running: boolean }) 
       </button>
       {open ? (
         <Drawer wide title={failed ? 'Gagal' : pending ? k.doing : k.done} sub={toolLabel(t)} onClose={() => setOpen(false)}>
-          <div className="iv-wrap">
-            {edit ? <Diff del={edit.del} add={edit.add} /> : <CodeBlock lang={/^(Bash|PowerShell)$/.test(t.name) ? 'perintah' : 'masukan'} text={t.detail ?? t.input} />}
-            {r ? <CodeBlock lang={failed ? 'galat' : 'keluaran'} text={r.text || '(tanpa keluaran)'} err={failed} /> : pending ? <div className="iv-wait"><span className="iv-spin" /> Menunggu keluaran…</div> : null}
-          </div>
+          <StepDetail t={t} r={r} failed={failed} pending={pending} />
         </Drawer>
       ) : null}
     </div>

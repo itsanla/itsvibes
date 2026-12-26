@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import type { FolderShortcut } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
-import { openFolder, sessionHere } from '../lib/side'
+import { openCode, openFolder, sessionHere } from '../lib/side'
 import { C } from '../lib/theme'
 import Icon from './Icon'
 import Sheet, { Group, Row as SheetRow } from './Sheet'
@@ -122,10 +122,10 @@ export default function FolderPanel() {
           <Pressable
             key={x.id}
             style={({ pressed }) => [s.row, active === x.id && s.rowActive, pressed && { backgroundColor: C.panel2 }]}
-            onPress={() => openFolder(x.path)}
+            onPress={() => (x.code ? openCode(x.path) : openFolder(x.path))}
             onLongPress={() => setMenu({ s: x, i })}
           >
-            <Icon name="folder" size={18} color={C.accent} />
+            <Icon name={x.code ? 'code' : 'folder'} size={18} color={C.accent} />
             <View style={{ flex: 1 }}>
               <Text style={s.label} numberOfLines={1}>{x.label}</Text>
               <Text style={s.sub} numberOfLines={1}>{shortPath(x.path)}</Text>
@@ -144,6 +144,11 @@ export default function FolderPanel() {
               <SheetRow first title="Buka sesi di sini" subtitle={shortPath(menu.s.path)} onPress={() => { setMenu(null); sessionHere(menu.s.path) }} />
               {c.terminalEnabled ? <SheetRow title="Buka terminal di sini" onPress={() => { setTerm(menu.s.path); setMenu(null) }} /> : null}
               <SheetRow title="Ubah nama" onPress={() => { setDraft(menu.s.label); setRenaming(menu.s); setMenu(null) }} />
+              <SheetRow
+                title={menu.s.code ? 'Ubah ke format folder' : 'Ubah ke format kode'}
+                subtitle={menu.s.code ? 'Dibuka sebagai isi folder biasa' : 'Dibuka dengan pohon berkas dan editor'}
+                onPress={() => { const x = menu.s; setMenu(null); c.formatFolder(x.id, !x.code).then(setList, fail) }}
+              />
               {menu.i > 0 ? <SheetRow title="Pindah ke atas" onPress={() => { move(menu.s.id, -1); setMenu(null) }} /> : null}
               {menu.i < (list?.length ?? 0) - 1 ? <SheetRow title="Pindah ke bawah" onPress={() => { move(menu.s.id, 1); setMenu(null) }} /> : null}
               <SheetRow last title="Salin path" onPress={() => { void Clipboard.setStringAsync(menu.s.path); c.showToast('Path disalin'); setMenu(null) }} />

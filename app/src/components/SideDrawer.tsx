@@ -15,11 +15,10 @@ import NotifToggle from './NotifToggle'
 import SessionList from './SessionList'
 import TerminalPanel from './TerminalPanel'
 
-// lima tab utama: ikon di atas label pendek dengan lebar sama, supaya muat di drawer HP yang sempit
+// empat tab utama: ikon di atas label pendek dengan lebar sama, supaya muat di drawer HP yang sempit
 const TABS: { mode: SideMode; label: string; icon: string }[] = [
   { mode: 'sesi', label: 'Sesi', icon: 'chat' },
   { mode: 'folder', label: 'Folder', icon: 'folder' },
-  { mode: 'kode', label: 'Kode', icon: 'code' },
   { mode: 'cred', label: 'Cred', icon: 'key' },
   { mode: 'terminal', label: 'Terminal', icon: 'terminal' },
 ]
@@ -88,7 +87,7 @@ export default function SideDrawer() {
         </View>
         <View style={s.tabs}>
           {TABS.map(t => {
-            const on = mode === t.mode
+            const on = mode === t.mode || (t.mode === 'folder' && mode === 'kode') // mode Kode adalah bagian dari tab Folder
             return (
               <Pressable key={t.mode} style={[s.tab, on && s.tabOn]} onPress={() => setSide({ mode: t.mode })} accessibilityLabel={t.label}>
                 <Icon name={t.icon} size={19} color={on ? C.accent : C.dim} />
@@ -102,8 +101,8 @@ export default function SideDrawer() {
             )
           })}
         </View>
-        {mode === 'folder' ? <FolderPanel />
-          : mode === 'kode' ? (side.codeRoot ? <CodePanel /> : <Text style={s.note}>Belum ada project yang dibuka. Buka project dari tombol Project di sesi, atau dari menu folder di tab Folder.</Text>)
+        {mode === 'kode' && side.codeRoot ? <CodePanel />
+          : mode === 'folder' || mode === 'kode' ? <FolderPanel />
           : mode === 'cred' ? <CredPanel />
           : mode === 'terminal' ? <TerminalPanel />
           : (
