@@ -17,8 +17,8 @@ function bucket(ms: number): string {
   if (ms >= today.getTime()) return 'Hari ini'
   if (ms >= today.getTime() - day) return 'Kemarin'
   if (ms >= today.getTime() - 7 * day) return '7 hari terakhir'
-  if (ms >= today.getTime() - 30 * day) return '30 hari terakhir'
-  return 'Lebih lama'
+  if (ms >= today.getTime() - 30 * day) return 'Lebih dari seminggu lalu'
+  return 'Lebih dari sebulan lalu'
 }
 
 function groupSessions(list: SessionSummary[]): { label: string; items: SessionSummary[] }[] {

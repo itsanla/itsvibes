@@ -6,9 +6,12 @@ export function timeAgo(ms: number): string {
   if (s < 60) return 'baru saja'
   if (s < 3600) return `${Math.floor(s / 60)} mnt`
   if (s < 86400) return `${Math.floor(s / 3600)} jam`
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)} hari`
+  // dihitung per hari kalender, sama dengan judul kelompok di daftar sesi ("7 hari terakhir")
   const d = new Date(ms)
-  return `${d.getDate()}/${d.getMonth() + 1}`
+  const now = new Date()
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86_400_000)
+  if (days <= 7) return `${days} hari`
+  return `${d.getDate()} ${BULAN[d.getMonth()].slice(0, 3)}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`
 }
 
 // baris kecil di bawah judul sesi: waktu pesan terakhir dan ukuran konteks (token setelah compact terakhir)
