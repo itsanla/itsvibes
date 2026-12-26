@@ -253,13 +253,16 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const model = modelFor(account, String(body.model))
     if (!model) return fail(res, 503, 'Daftar model akun GPT ini belum terbaca. Coba lagi sebentar.')
     const imageKey = `${account}/${model}`
-    let payload = JSON.stringify(toResponses(body, model, !noImages.has(imageKey)))
+    const request = toResponses(body, model, !noImages.has(imageKey))
+    let payload = JSON.stringify(request)
+    // harus tetap sepanjang sesi: backend memilih cache dari sini, jadi id acak membuat seluruh percakapan ditagih penuh di tiap panggilan
+    const cacheSession = String(request.prompt_cache_key ?? crypto.randomUUID())
     const ctl = new AbortController()
     res.on('close', () => ctl.abort())
     const send = async (force: boolean) =>
       fetch(`${GPT_BASE}/responses`, {
         method: 'POST',
-        headers: { ...(await gptHeaders(account, force)), 'content-type': 'application/json', accept: 'text/event-stream', session_id: crypto.randomUUID() },
+        headers: { ...(await gptHeaders(account, force)), 'content-type': 'application/json', accept: 'text/event-stream', session_id: cacheSession },
         body: payload,
         signal: ctl.signal,
       })
