@@ -36,21 +36,18 @@ export default function UsagePanel({ id }: { id?: string }) {
   const usage = id ? c.usage.get(id) : undefined
   const ctx = usage?.context
   const active = c.sourceOf(id)
-  const [pick, setPick] = useState<SourceId | undefined>(active)
+  const [pick, setPick] = useState<SourceId>() // kosong: mengikuti sumber sesi ini
   const viewing = pick ?? active
-  // angka c.plan milik sumber bawaan; sumber lain (termasuk milik sesi ini) diminta terpisah
-  const other = !!viewing && viewing !== c.settings?.source
-  // sumber aktif: angka langsung dari server; sumber lain: diminta sekali saat dipilih
-  const plan = other ? c.planBy.get(viewing!)?.plan ?? null : c.plan
-  const planLoading = other && !c.planBy.has(viewing!)
+  const plan = (viewing && c.planBy.get(viewing)?.plan) || null
+  const planLoading = !!viewing && !c.planBy.has(viewing)
   const status = id ? c.runs.get(id)?.status : undefined
   const running = status === 'running' || status === 'starting' || status === 'waiting'
   useEffect(() => {
     c.requestUsage(id)
   }, [c, id])
   useEffect(() => {
-    if (other) c.requestUsage(id, viewing)
-  }, [c, id, viewing, other])
+    if (pick) c.requestUsage(id, pick)
+  }, [c, id, pick])
   return (
     <Drawer title="Penggunaan" sub="Sumber AI, konteks, dan kuota paket" onClose={() => setUI({ panelOpen: false })}>
       <AiControls pick={viewing} onPick={setPick} sessionId={id} />

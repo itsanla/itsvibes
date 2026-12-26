@@ -49,12 +49,11 @@ class Client {
   restarting = false // server diminta restart, menunggu tersambung lagi
   usage = new Map<string, Usage>() // kunci '' = kuota paket tanpa sesi
   usageLoading = false
-  planBy = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang dilihat di panel penggunaan
+  planBy = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota per sumber
   settings: AiSettings | null = null
   terminalEnabled = false // terminal di drawer, dinyalakan di Pengaturan (bawaan mati di server)
   terms: TermSession[] | null = null // sesi tab Terminal (null = belum dimuat)
   termsErr = ''
-  plan: PlanInfo | null = null // kuota sumber aktif, diperbarui server secara berkala
   tokens = new Map<string, number>() // token konteks per sesi, diperbarui selama Claude menjawab
   toast: string | null = null
 
@@ -627,16 +626,15 @@ class Client {
         break
       case 'usage':
         this.usageLoading = false
-        if (m.source) this.planBy.set(m.source, { plan: m.plan, at: Date.now() })
-        else this.usage.set(m.sessionId ?? '', { context: m.context, plan: m.plan, at: Date.now() })
+        if (m.source ?? m.planSource) this.planBy.set((m.source ?? m.planSource)!, { plan: m.plan, at: Date.now() })
+        if (!m.source || m.context) this.usage.set(m.sessionId ?? '', { context: m.context, plan: m.plan, at: Date.now() })
         if (m.sessionId && m.context) this.tokens.set(m.sessionId, m.context.total)
         break
       case 'settings':
         this.settings = m.settings
         break
       case 'plan':
-        this.plan = m.plan
-        break
+        return // hanya untuk aplikasi versi lama; kuota dibaca per sumber dari 'usage'
       case 'tokens':
         this.tokens.set(m.sessionId, m.total)
         break
@@ -676,7 +674,8 @@ class Client {
           source: m.source, shells: m.shells ?? [], agents: m.agents ?? [], compactingSince: m.compactingSince, turnSince: m.turnSince,
         })
         // perbarui lingkar konteks setiap kali Claude selesai satu giliran
-        if (m.status === 'idle' && prev?.status !== 'idle' && this.open.has(m.sessionId)) this.requestUsage(m.sessionId)
+        // dan saat sumbernya berpindah, supaya kuota yang tampil milik sumber baru
+        if (this.open.has(m.sessionId) && ((m.status === 'idle' && prev?.status !== 'idle') || (prev && prev.source !== m.source))) this.requestUsage(m.sessionId)
         if (this.sessions.some(x => x.id === m.sessionId)) {
           this.sessions = this.sessions.map(x =>
             x.id === m.sessionId ? { ...x, status: m.status, mode: m.mode, pending: m.pending.length } : x,
@@ -865,6 +864,12 @@ class Client {
   // source yang dipakai sesi ini; sesi yang belum berjalan mengikuti sumber bawaan
   sourceOf(sessionId?: string): SourceId | undefined {
     return (sessionId ? this.runs.get(sessionId)?.source : undefined) ?? this.settings?.source
+  }
+
+  // kuota sumber yang dipakai sesi ini (tanpa sesi: sumber untuk sesi baru); null selama sumbernya belum diketahui
+  planOf(sessionId?: string): PlanInfo | null {
+    const source = sessionId ? this.runs.get(sessionId)?.source : this.settings?.source
+    return (source && this.planBy.get(source)?.plan) || null
   }
 
   setSource(source: SourceId, sessionId?: string) {

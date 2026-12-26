@@ -77,7 +77,7 @@ export default function SessionTools({ id }: { id?: string }) {
         <button className="iv-chip" onClick={() => openCode(project)} title={`Buka project sebagai kode: ${project}`}><I n="folder" s={14} /><span>Project</span></button>
       ) : null}
       <button className="iv-chip tab" onClick={() => setUI({ panelOpen: true })} title="Kuota 5 jam, kuota mingguan, token konteks (Ctrl+\)">
-        <span>{liveLine(c.plan, id ? c.tokens.get(id) : undefined) || 'Penggunaan'}</span>
+        <span>{liveLine(c.planOf(id), id ? c.tokens.get(id) : undefined) || 'Penggunaan'}</span>
       </button>
       {id ? (
         <Popover

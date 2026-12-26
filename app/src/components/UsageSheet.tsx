@@ -91,16 +91,13 @@ export default function UsageSheet({ visible, onClose, usage, loading, running, 
   const active = c.sourceOf(sessionId)
   const [pick, setPick] = useState<SourceId | undefined>(active)
   const viewing = pick ?? active
-  // angka c.plan milik sumber bawaan; sumber lain (termasuk milik sesi ini) diminta terpisah
-  const other = !!viewing && viewing !== c.settings?.source
-  // sumber aktif: angka langsung dari server; sumber lain: diminta sekali saat dipilih
-  const plan = other ? c.planBy.get(viewing)?.plan ?? null : c.plan
-  const planLoading = other && !c.planBy.has(viewing)
+  const plan = (viewing && c.planBy.get(viewing)?.plan) || null
+  const planLoading = !!viewing && !c.planBy.has(viewing)
   const label = c.settings?.sources.find(x => x.id === viewing)?.label
   const merapi = viewing === 'merapi'
   useEffect(() => {
-    if (visible && other) c.requestUsage(sessionId, viewing)
-  }, [c, visible, other, viewing, sessionId])
+    if (visible && viewing) c.requestUsage(sessionId, viewing)
+  }, [c, visible, viewing, sessionId])
   useEffect(() => {
     if (visible) setPick(active) // eslint-disable-line react-hooks/set-state-in-effect
   }, [visible, active])

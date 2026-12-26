@@ -75,6 +75,9 @@ const hub = new Hub({
   appCount() {
     return [...conns].filter(c => c.role === 'app').length
   },
+  viewed() {
+    return [...conns].flatMap(c => (c.role === 'app' ? [...c.subs] : []))
+  },
   started(ref, sessionId) {
     if (seenRefs.has(ref)) seenRefs.set(ref, sessionId)
     for (const c of conns) if (c.role === 'app') sendTo(c, { t: 'started', ref, sessionId })
@@ -635,8 +638,8 @@ server.on('upgrade', (req, socket, head) => {
     if (c.role === 'app') {
       for (const r of hub.runs.values()) sendTo(c, r.statusMessage())
       sendTo(c, { t: 'settings', settings: hub.settings() })
-      sendTo(c, { t: 'plan', plan: hub.plan })
-      void hub.refreshPlan()
+      for (const p of hub.planMessages()) sendTo(c, p)
+      hub.refreshPlans()
     }
     ws.on('pong', () => (c.alive = true))
     ws.on('close', () => conns.delete(c))
@@ -664,11 +667,7 @@ async function onMessage(c: Conn, m: ClientMessage) {
       c.subs.add(m.sessionId)
       sendTo(c, { t: 'tokens', sessionId: m.sessionId, total: hub.tokens(m.sessionId) })
       const r = hub.runs.get(m.sessionId)
-      if (!r) {
-        const pid = liveElsewhere().get(m.sessionId)
-        const p = hub.pref(m.sessionId)
-        return sendTo(c, { t: 'status', sessionId: m.sessionId, status: pid ? 'terminal' : 'closed', pending: [], model: hub.shownModel(m.sessionId), effort: p.effort })
-      }
+      if (!r) return sendTo(c, hub.closedStatus(m.sessionId))
       const last = m.lastSeq ?? 0
       const first = r.buffer.length ? (r.buffer[0] as { seq?: number }).seq ?? 1 : r.seq + 1
       if (last === -1) {
@@ -711,21 +710,18 @@ async function onMessage(c: Conn, m: ClientMessage) {
       void hub.registry.refreshAll(FRESH_MS)
       return sendTo(c, hub.modelsMessage())
     case 'model': {
-      const running = hub.runs.has(m.sessionId)
       const st = await hub.setModel(m.sessionId, m.model)
-      // sesi yang berjalan sudah menyiarkan statusnya sendiri; sesi yang tutup belum punya siaran
-      if (!running) for (const x of conns) if (x.role === 'app') sendTo(x, st)
+      for (const x of conns) if (x.role === 'app') sendTo(x, st)
       return
     }
     case 'effort': {
-      const running = hub.runs.has(m.sessionId)
       const st = await hub.setEffort(m.sessionId, m.effort)
-      if (!running) for (const x of conns) if (x.role === 'app') sendTo(x, st)
+      for (const x of conns) if (x.role === 'app') sendTo(x, st)
       return
     }
     case 'usage': {
       const u = await hub.usage(m.sessionId, m.source)
-      return sendTo(c, { t: 'usage', sessionId: m.sessionId, source: m.source, context: u.context, plan: u.plan })
+      return sendTo(c, { t: 'usage', sessionId: m.sessionId, source: m.source, planSource: u.planSource, context: u.context, plan: u.plan })
     }
     case 'setSource': {
       const st = hub.setSource(m.source, m.sessionId)

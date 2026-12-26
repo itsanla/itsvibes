@@ -204,7 +204,7 @@ export default function SessionScreen() {
           </Pressable>
         ) : null}
         <Pressable onPress={openUsage} hitSlop={10} style={[s.headerBtn, s.live]}>
-          <Text style={s.liveText} numberOfLines={1}>{liveLine(c.plan, c.tokens.get(id))}</Text>
+          <Text style={s.liveText} numberOfLines={1}>{liveLine(c.planOf(id), c.tokens.get(id))}</Text>
           <ContextRing percent={usage?.context?.percentage ?? null} />
         </Pressable>
         <Pressable onPress={openMenu} hitSlop={10} style={s.headerBtn}>

@@ -24,7 +24,7 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
           </button>
         ))}
       </div>
-      <p className="iv-seg-note">{active?.hint}. Setelah ganti sumber, pesan berikutnya menulis ulang seluruh konteks ke cache.</p>
+      <p className="iv-seg-note">{active?.hint}. {sessionId ? 'Hanya sesi ini yang berpindah, dan pesan berikutnya menulis ulang seluruh konteks ke cache.' : 'Dipakai untuk sesi baru. Sesi yang sudah ada tidak ikut berpindah.'}</p>
       {pending ? (
         <div className="iv-apply">
           <span>Baru melihat kuota {active?.label}. Sumber yang dipakai masih {s.sources.find(x => x.id === used)?.label}.</span>
@@ -38,7 +38,7 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
           <button key={n} className={n === s.compactWindow ? 'on' : ''} onClick={() => c.setCompactWindow(n)}>{windowLabel(n)}</button>
         ))}
       </div>
-      <p className="iv-seg-note">Juga diringkas otomatis saat sesi berakhir atau menganggur 40 menit.</p>
+      <p className="iv-seg-note">Berlaku untuk semua sesi. Juga diringkas otomatis saat sesi berakhir atau menganggur 40 menit.</p>
     </>
   )
 }

@@ -104,7 +104,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           </main>
         </div>
       )}
-      {ui.panelOpen ? <UsagePanel id={activeId} /> : null}
+      {ui.panelOpen ? <UsagePanel key={activeId ?? 'new'} id={activeId} /> : null}
       {ui.settings ? <SettingsDialog /> : null}
       {ui.shortcuts ? <ShortcutsDialog /> : null}
       {ui.search ? <SearchOverlay /> : null}

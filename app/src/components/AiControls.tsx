@@ -48,7 +48,7 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
           onPress: () => (deferred ? onPick(x.id) : c.setSource(x.id)),
         }))}
       />
-      <Text style={s.note}>{active?.hint}. Setelah ganti sumber, pesan berikutnya menulis ulang seluruh konteks ke cache.</Text>
+      <Text style={s.note}>{active?.hint}. {sessionId ? 'Hanya sesi ini yang berpindah, dan pesan berikutnya menulis ulang seluruh konteks ke cache.' : 'Dipakai untuk sesi baru. Sesi yang sudah ada tidak ikut berpindah.'}</Text>
       {pending ? (
         <View style={s.apply}>
           <Text style={[s.note, { flex: 1, margin: 0 }]}>Baru melihat kuota {active?.label}. Sumber yang dipakai masih {current?.label} (•).</Text>
@@ -60,7 +60,7 @@ export default function AiControls({ pick, onPick, sessionId }: { pick?: SourceI
       {v.sources.filter(x => !x.ready).map(x => <Text key={x.id} style={s.note} selectable>{x.label}: {x.hint}</Text>)}
       <SectionLabel>Autocompact</SectionLabel>
       <Seg items={COMPACT_WINDOWS.map(n => ({ key: String(n), label: windowLabel(n), on: n === v.compactWindow, onPress: () => c.setCompactWindow(n) }))} />
-      <Text style={s.note}>Juga diringkas otomatis saat sesi berakhir atau menganggur 40 menit.</Text>
+      <Text style={s.note}>Berlaku untuk semua sesi. Juga diringkas otomatis saat sesi berakhir atau menganggur 40 menit.</Text>
     </View>
   )
 }

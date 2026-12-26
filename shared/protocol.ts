@@ -190,7 +190,8 @@ export type ServerMessage =
     }
   // status: per sumber, kapan daftarnya terakhir terbaca (ms epoch) dan galat pembacaan terakhir
   | { t: 'models'; models: ModelOption[]; status?: Record<SourceId, { at: number | null; error?: string }> }
-  | { t: 'usage'; sessionId?: string; source?: SourceId; context: ContextInfo | null; plan: PlanInfo | null }
+  // planSource: pemilik angka plan kalau permintaannya tidak menyebut sumber (sumber sesi itu)
+  | { t: 'usage'; sessionId?: string; source?: SourceId; planSource?: SourceId; context: ContextInfo | null; plan: PlanInfo | null }
   | { t: 'settings'; settings: AiSettings }
   | { t: 'renamed'; sessionId: string; title: string }
   | { t: 'agent'; sessionId: string; agentId: string; items: ChatItem[] }

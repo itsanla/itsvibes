@@ -64,6 +64,7 @@ export interface HubEvents {
   toAll(msg: ServerMessage): void
   notify(sessionId: string, kind: 'done' | 'request' | 'error', title: string, body: string): void
   appCount(): number
+  viewed(): string[] // sesi yang sedang dibuka di aplikasi
   started(ref: string, sessionId: string): void
 }
 
@@ -107,7 +108,7 @@ export class Run {
   readonly source: SourceId
   tokens = 0 // token konteks saat ini: input panggilan terakhir ditambah output yang sudah mengalir
   closing = false
-  stopWhenIdle = false // sumber diganti saat sesi ini bekerja: tutup begitu gilirannya selesai
+  stopWhenIdle = false // ukuran autocompact diganti saat sesi ini bekerja: tutup begitu gilirannya selesai
   private tokenBase = 0
   private tokensSentAt = 0
   private dirty = false // ada percakapan baru sejak compact terakhir
@@ -251,10 +252,11 @@ export class Run {
   }
 
   statusMessage(): ServerMessage {
+    const moved = this.hub.moved(this) // pilihan baru langsung terlihat walau giliran ini masih memakai sumber lama
     return {
       t: 'status', sessionId: this.sessionId, status: this.status, mode: this.mode,
-      pending: [...this.pending.values()].map(p => p.req), seq: this.seq, model: this.model || (sourceType(this.source) === 'claude' ? 'default' : undefined),
-      effort: this.effort, source: this.source, shells: this.shells, agents: this.allAgents().length ? this.allAgents() : undefined, compactingSince: this.compactingSince || undefined,
+      pending: [...this.pending.values()].map(p => p.req), seq: this.seq, model: moved ? this.hub.shownModel(this.sessionId) : this.model || (sourceType(this.source) === 'claude' ? 'default' : undefined),
+      effort: moved ? this.hub.pref(this.sessionId).effort : this.effort, source: moved ? this.hub.sourceOf(this.sessionId) : this.source, shells: this.shells, agents: this.allAgents().length ? this.allAgents() : undefined, compactingSince: this.compactingSince || undefined,
       turnSince: this.turnSince || undefined,
     }
   }
@@ -279,7 +281,7 @@ export class Run {
     this.title = title
   }
 
-  send(text: string, images: ImageAttachment[] = []) {
+  send(text: string, images: ImageAttachment[] = [], uuid: string = crypto.randomUUID()) { // uuid dipakai Claude Code sebagai uuid baris JSONL, jadi gambar bisa dicari lagi
     this.lastActivity = Date.now()
     this.dirty = true
     this.closeAfterCompact = false // pesan baru membatalkan penutupan sesi setelah compact
@@ -290,7 +292,6 @@ export class Run {
           ...(text ? [{ type: 'text' as const, text }] : []),
         ]
       : text
-    const uuid = crypto.randomUUID() // dipakai Claude Code sebagai uuid baris JSONL, jadi gambar bisa dicari lagi
     this.inbox.push({
       type: 'user',
       uuid,
@@ -298,11 +299,15 @@ export class Run {
       parent_tool_use_id: null,
       origin: { kind: 'human' },
     } as SDKUserMessage)
+    this.userItem(uuid, text, images)
+    this.setStatus(this.pending.size ? 'waiting' : 'running')
+  }
+
+  userItem(uuid: string, text: string, images: ImageAttachment[]) {
     this.item({
       k: 'user', id: uuid, ts: new Date().toISOString(), text,
       ...(images.length ? { images: images.length } : {}),
     })
-    this.setStatus(this.pending.size ? 'waiting' : 'running')
   }
 
   private async loop(ref?: string) {
@@ -324,6 +329,11 @@ export class Run {
       this.hub.remove(this)
       for (const fn of this.closed.splice(0)) fn()
     }
+  }
+
+  // proses ini harus diganti proses baru begitu gilirannya selesai
+  get mustReopen() {
+    return this.stopWhenIdle || this.hub.moved(this)
   }
 
   // pesan yang datang saat proses sedang ditutup dikirim ulang lewat proses baru
@@ -429,15 +439,15 @@ export class Run {
       this.setStatus(this.pending.size ? 'waiting' : 'idle')
       this.tokensSentAt = 0
       if (this.tokens) this.setTokens(this.tokens)
-      void this.hub.refreshPlan()
+      void this.hub.refreshPlan(this.source)
       if (this.compacting) {
         // compact otomatis: tidak perlu notifikasi "selesai"
         this.compacting = false
         this.lastText = ''
-        if (this.closeAfterCompact || this.stopWhenIdle) this.stop()
+        if (this.closeAfterCompact || this.mustReopen) this.stop()
         return
       }
-      if (this.stopWhenIdle && !this.pending.size) this.stop()
+      if (this.mustReopen && !this.pending.size) this.stop()
       if (m.subtype === 'success') {
         if (m.is_error) this.checkModel(m.result ?? '')
         this.hub.events.notify(this.sessionId, 'done', `Selesai · ${this.label}`, clip((this.lastText || m.result || 'Selesai').replace(/\s+/g, ' '), 200))
@@ -544,7 +554,7 @@ export class Run {
     const next = defaultOf(this.source)
     if (!next || next === bad || this.leaving === bad) return
     this.leaving = bad
-    this.hub.setModel(this.sessionId, next, false).then(
+    this.hub.setModel(this.sessionId, next).then(
       () => this.system(`Model ${bad} ditolak oleh ${this.hub.sourceLabel(this.source)}. Sesi ini pindah ke ${next === 'default' ? 'model bawaan Claude Code' : next}. Kirim ulang pesan terakhir kalau belum dijawab.`),
       () => undefined,
     ).finally(() => (this.leaving = ''))
@@ -682,11 +692,11 @@ export class Hub {
   private prefs: Record<string, Pref> = loadPrefs()
   private catalog = readJson<{ bin: string; models: CatalogModel[] }>(CATALOG_FILE, { bin: '', models: [] })
   registry = new ModelRegistry(() => this.catalog.models, () => this.modelsChanged(), (source, model) => this.modelRejected(source, model))
-  plan: PlanInfo | null = null
-  private planCache = new Map<SourceId, { plan: PlanInfo | null; at: number }>() // kuota sumber yang hanya dilihat, bukan dipakai
-  private planAt = 0
-  private planBusy = false
-  private saved: { source: SourceId; compactWindow: number } = {
+  // kuota per sumber; tiap sesi menampilkan kuota sumbernya sendiri
+  private plans = new Map<SourceId, { plan: PlanInfo | null; at: number; ok: boolean }>()
+  private planBusy = new Map<SourceId, Promise<void>>()
+  // unpinned: sumber sesi lama yang tidak punya catatan sumber, dikunci saat sumber bawaan pertama kali diganti
+  private saved: { source: SourceId; compactWindow: number; unpinned?: SourceId } = {
     source: fallbackSource(), compactWindow: DEFAULT_COMPACT_WINDOW, ...readJson(SETTINGS_FILE, {}),
   }
   constructor(events: HubEvents) {
@@ -702,7 +712,7 @@ export class Hub {
       for (const r of this.runs.values()) {
         if (r.status === 'idle' && !r.pending.size && !r.closing && Date.now() - r.lastActivity > IDLE_MS) r.compactThenStop()
       }
-      if (this.events.appCount()) void this.refreshPlan()
+      if (this.events.appCount()) this.refreshPlans()
     }, 60_000).unref()
   }
 
@@ -715,30 +725,42 @@ export class Hub {
     this.events.toAll({ t: 'settings', settings: this.settings() })
   }
 
-  // Sumber dipilih per sesi. Sesi yang berjalan memakai sumber lama sampai ditutup; pesan berikutnya membuka proses baru
-  // dengan sumber baru. Tanpa sessionId yang diubah hanya sumber bawaan untuk sesi baru, sesi lain tidak ikut berpindah.
+  // Sumber dipilih per sesi. Sesi yang sedang bekerja menyelesaikan gilirannya dengan sumber lama, lalu pesan berikutnya membuka
+  // proses baru dengan sumber baru. Dengan sessionId hanya sesi itu yang berpindah; tanpa sessionId yang diubah hanya sumber
+  // bawaan untuk sesi baru.
   setSource(source: SourceId, sessionId?: string): ServerMessage | null {
     const info = sourceList().find(s => s.id === source)
     if (!info) throw new Error('Sumber tidak dikenal')
     if (!info.ready) throw new Error(info.hint)
-    let st: ServerMessage | null = null
+    void this.registry.refresh(source, FRESH_MS)
     if (sessionId) {
-      this.savePref(sessionId, { source })
+      this.pin(sessionId, source)
       const r = this.runs.get(sessionId)
       if (r && r.source !== source) this.closeWhenFree(r)
-      else if (!r) st = this.closedStatus(sessionId)
+      void this.refreshPlan(source)
+      return r ? r.statusMessage() : this.closedStatus(sessionId)
     }
     if (source !== this.saved.source) {
+      this.saved.unpinned ??= this.saved.source
       this.saved.source = source
       this.saveSettings()
-      this.plan = null
-      this.planAt = 0
-      this.planCache.delete(source)
-      this.events.toAll({ t: 'plan', plan: null })
-      void this.registry.refresh(source, FRESH_MS)
-      void this.refreshPlan()
+      this.sendPlan(source)
+      void this.refreshPlan(source)
     }
-    return st
+    return null
+  }
+
+  // Kunci sumber dan model sesi, supaya pilihan di sesi lain atau bawaan yang berubah tidak ikut memindahkannya.
+  // Model yang tidak ada di sumber itu diganti model bawaannya.
+  private pin(sessionId: string, source: SourceId): string | undefined {
+    const { model, lost } = this.pickModel(source, this.pref(sessionId).model ?? 'default')
+    this.savePref(sessionId, { source, model: model || null })
+    return lost
+  }
+
+  // sumber sesi ini sudah diganti, tetapi prosesnya masih memakai yang lama
+  moved(r: Run): boolean {
+    return !!r.sessionId && this.sourceOf(r.sessionId) !== r.source
   }
 
   setCompactWindow(tokens: number) {
@@ -753,53 +775,56 @@ export class Hub {
 
   private closeWhenFree(r: Run) {
     if (r.status === 'idle' && !r.pending.size) r.stop()
-    else r.stopWhenIdle = true
+    else if (!this.moved(r)) r.stopWhenIdle = true // yang pindah sumber dicek sendiri di akhir giliran
   }
 
-  // Kuota sumber aktif untuk angka x% y% di layar. Proses claude sementara mahal dibuka, jadi tanpa sesi berjalan lebih jarang.
-  async refreshPlan() {
-    const source = this.saved.source
-    if (this.planBusy) return
+  // Kuota satu sumber untuk angka x% y% di layar. Proses claude sementara mahal dibuka, jadi tanpa sesi berjalan lebih jarang.
+  refreshPlan(source: SourceId = this.saved.source): Promise<void> {
+    const busy = this.planBusy.get(source)
+    if (busy) return busy
+    const last = this.plans.get(source)
     if (!sourceReady(source)) {
-      if (this.plan) this.events.toAll({ t: 'plan', plan: (this.plan = null) })
-      return
+      if (!last || last.plan) this.setPlan(source, null, true)
+      return Promise.resolve()
     }
-    const run = isGateway(source) ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
-    if (Date.now() - this.planAt < (isGateway(source) ? 60_000 : run ? 30_000 : 180_000)) return
-    this.planBusy = true
-    try {
-      const plan = await withTimeout(this.planOf(source, run), 30_000)
-      this.planAt = Date.now()
-      if (source !== this.saved.source) return
-      this.plan = plan
-      this.events.toAll({ t: 'plan', plan })
-    } catch {
-      // kuota gagal dibaca: angka terakhir tetap tampil, dicoba lagi pada putaran berikutnya
-    } finally {
-      this.planBusy = false
-    }
+    const run = [...this.runs.values()].find(r => r.source === source && !r.closing)
+    const every = !last?.ok || sourceType(source) !== 'claude' ? 60_000 : run ? 30_000 : 180_000
+    if (last && Date.now() - last.at < every) return Promise.resolve()
+    const p = withTimeout(this.planOf(source, run), 30_000)
+      // kuota gagal dibaca: angka terakhir sumber itu tetap tampil, dicoba lagi pada putaran berikutnya
+      .then(plan => this.setPlan(source, plan, true), () => this.setPlan(source, last?.plan ?? null, false))
+      .finally(() => this.planBusy.delete(source))
+    this.planBusy.set(source, p)
+    return p
   }
 
-  // Kuota sumber apa pun untuk panel penggunaan (melihat tanpa berpindah). Sumber aktif memakai angka yang sudah ada.
-  async planFor(source: SourceId): Promise<PlanInfo | null> {
-    if (!sourceReady(source)) return null
-    if (source === this.saved.source) {
-      await this.refreshPlan()
-      return this.plan
-    }
-    const hit = this.planCache.get(source)
-    if (hit && Date.now() - hit.at < 120_000) return hit.plan
-    const run = isGateway(source) ? undefined : [...this.runs.values()].find(r => r.source === source && !r.closing)
-    const plan = await withTimeout(this.planOf(source, run), 30_000)
-    this.planCache.set(source, { plan, at: Date.now() })
-    return plan
+  private setPlan(source: SourceId, plan: PlanInfo | null, ok: boolean) {
+    this.plans.set(source, { plan, at: Date.now(), ok })
+    this.sendPlan(source)
+  }
+
+  private sendPlan(source: SourceId) {
+    for (const m of this.planMessages(source)) this.events.toAll(m)
+  }
+
+  // 'plan' tanpa sumber hanya untuk aplikasi Android versi lama, yang menampilkan kuota sumber bawaan
+  planMessages(only?: SourceId): ServerMessage[] {
+    const out: ServerMessage[] = []
+    for (const [source, x] of this.plans) if (!only || source === only) out.push({ t: 'usage', source, context: null, plan: x.plan })
+    if (!only || only === this.saved.source) out.push({ t: 'plan', plan: this.plans.get(this.saved.source)?.plan ?? null })
+    return out
+  }
+
+  // sumber yang sedang dipakai: bawaan sesi baru, semua sesi yang berjalan, dan sesi yang sedang dibuka
+  refreshPlans() {
+    for (const id of new Set([this.saved.source, ...[...this.runs.values()].map(r => r.source), ...this.events.viewed().map(id => this.sourceOf(id))])) void this.refreshPlan(id)
   }
 
   // Merapi punya kuota harian sendiri, Grok dibaca dari proxy chat xAI dengan login akunnya, Claude dibaca dari prosesnya
-  private planOf(source: SourceId, run: Run | undefined): Promise<PlanInfo | null> {
+  private async planOf(source: SourceId, run: Run | undefined): Promise<PlanInfo | null> {
     const type = sourceType(source)
     if (type === 'merapi') return merapiPlan()
-    if (type === 'api') return Promise.resolve(null) // gateway lain tidak punya titik kuota yang dikenal
+    if (type === 'api') return null // gateway lain tidak punya titik kuota yang dikenal
     if (type === 'grok') return xaiPlan(source)
     if (type === 'gpt') return gptPlan(source)
     return run ? run.planUsage() : probePlan(source)
@@ -811,16 +836,15 @@ export class Hub {
     if (!list.some(s => s.id === this.saved.source)) {
       this.saved.source = fallbackSource()
       writeJson(SETTINGS_FILE, this.saved)
-      this.plan = null
-      this.planAt = 0
-      this.events.toAll({ t: 'plan', plan: null })
     }
-    this.planCache.clear()
+    this.plans.clear()
+    for (const r of this.runs.values()) if (this.moved(r)) this.closeWhenFree(r)
     this.registry.prune()
     void this.registry.refreshAll(FRESH_MS)
     this.events.toAll({ t: 'settings', settings: this.settings() })
     this.modelsChanged()
-    void this.refreshPlan()
+    this.sendPlan(this.saved.source)
+    this.refreshPlans()
   }
 
   register(r: Run) {
@@ -833,7 +857,10 @@ export class Hub {
 
   sourceOf(sessionId: string): SourceId {
     const s = this.pref(sessionId).source
-    return s && sourceList().some(x => x.id === s) ? s : this.saved.source
+    const list = sourceList()
+    if (s && list.some(x => x.id === s)) return s
+    const old = this.saved.unpinned
+    return !s && old && list.some(x => x.id === old && x.ready) ? old : this.saved.source
   }
 
   pref(id: string): Pref {
@@ -853,16 +880,15 @@ export class Hub {
     writeJson(PREFS_FILE, this.prefs)
   }
 
-  private closedStatus(sessionId: string): ServerMessage {
+  closedStatus(sessionId: string): ServerMessage {
     const p = this.pref(sessionId)
     return { t: 'status', sessionId, status: liveElsewhere().has(sessionId) ? 'terminal' : 'closed', pending: [], model: this.shownModel(sessionId), effort: p.effort, source: this.sourceOf(sessionId) }
   }
 
   // model pilihan sesi yang tutup, dengan nama sebenarnya (pilihan lama bisa berupa alias seperti "opus")
   shownModel(sessionId: string): string | undefined {
-    const m = this.pref(sessionId).model
     const source = this.sourceOf(sessionId)
-    return m ? this.canonical(source, m) ?? m : sourceType(source) === 'claude' ? 'default' : undefined
+    return this.pickModel(source, this.pref(sessionId).model ?? 'default').model || (sourceType(source) === 'claude' ? 'default' : undefined)
   }
 
   sourceLabel(id: SourceId): string {
@@ -954,17 +980,17 @@ export class Hub {
     }
   }
 
-  // remember: pilihan pengguna, jadi bawaan sesi baru di sumber itu (perpindahan otomatis tidak mengubahnya)
-  async setModel(sessionId: string, model: string, remember = true): Promise<ServerMessage> {
+  // Hanya untuk sesi ini. Proses yang sedang ditutup atau menunggu pindah sumber tidak disentuh: pilihannya berlaku di proses berikutnya.
+  async setModel(sessionId: string, model: string): Promise<ServerMessage> {
     const r = this.runs.get(sessionId)
-    const source = r?.source ?? this.sourceOf(sessionId)
+    const source = this.sourceOf(sessionId)
     const real = model === 'default' ? model : this.canonical(source, model) ?? model
-    if (r) await r.setModel(real)
+    if (r && !r.closing && r.source === source) await r.setModel(real)
     this.savePref(sessionId, { model: real })
-    if (remember) this.remember(source, real)
     return r ? r.statusMessage() : this.closedStatus(sessionId)
   }
 
+  // pilihan di layar sesi baru jadi bawaan sesi baru berikutnya di sumber itu
   private remember(source: SourceId, model: string) {
     if (defaultOf(source) === model) return
     rememberLast(source, model)
@@ -975,16 +1001,17 @@ export class Hub {
     this.savePref(sessionId, { effort: effort === 'default' ? null : effort })
     const r = this.runs.get(sessionId)
     if (!r) return this.closedStatus(sessionId)
-    await r.setEffort(effort)
+    if (!r.closing && !this.moved(r)) await r.setEffort(effort)
     return r.statusMessage()
   }
 
-  // konteks hanya ada untuk sesi yang sedang berjalan; kuota paket berlaku untuk seluruh akun
-  async usage(sessionId?: string, source?: SourceId): Promise<{ context: ContextInfo | null; plan: PlanInfo | null }> {
+  // konteks hanya ada untuk sesi yang sedang berjalan; kuota milik sumber yang diminta, tanpa itu sumber sesi ini
+  async usage(sessionId?: string, source?: SourceId): Promise<{ context: ContextInfo | null; plan: PlanInfo | null; planSource: SourceId }> {
     const r = sessionId ? this.runs.get(sessionId) : undefined
     const context = r ? await withTimeout(r.contextUsage(), 20_000).catch(() => null) : null
-    const plan = await this.planFor(source ?? this.saved.source).catch(() => null)
-    return { context, plan }
+    const planSource = source ?? (sessionId ? this.sourceOf(sessionId) : this.saved.source)
+    await this.refreshPlan(planSource)
+    return { context, plan: this.plans.get(planSource)?.plan ?? null, planSource }
   }
 
   // Ganti nama sesi: baris custom-title ditambahkan ke JSONL, format yang sama dengan /rename di Claude Code
@@ -1060,20 +1087,24 @@ export class Hub {
 
   // Kirim pesan ke sesi yang sudah ada (dilanjutkan bila belum jalan) atau buat sesi baru
   send(opts: {
-    ref: string; sessionId?: string; cwd?: string; text: string; images?: ImageAttachment[]; model?: string; effort?: EffortLevel
+    ref: string; sessionId?: string; cwd?: string; text: string; images?: ImageAttachment[]; model?: string; effort?: EffortLevel; uuid?: string
   }): string | null {
     const images = opts.images ?? []
     if (opts.sessionId) {
       const running = this.runs.get(opts.sessionId)
-      if (running?.closing) {
+      if (running && (running.closing || running.mustReopen)) {
+        // pesan ini milik proses berikutnya (sumber baru); tetap langsung tampil di percakapan selagi menunggu giliran lama selesai
+        const uuid = opts.uuid ?? crypto.randomUUID()
+        running.userItem(uuid, opts.text, images)
         running.afterClose(() => {
-          const err = this.send(opts)
+          const err = this.send({ ...opts, uuid })
           if (err) this.events.toSubscribers(opts.sessionId!, { t: 'error', ref: opts.ref, sessionId: opts.sessionId, message: err })
         })
+        if (!running.closing) this.closeWhenFree(running)
         return null
       }
       if (running) {
-        running.send(opts.text, images)
+        running.send(opts.text, images, opts.uuid)
         return null
       }
       const pid = liveElsewhere().get(opts.sessionId)
@@ -1081,13 +1112,18 @@ export class Hub {
       const f = findFile(opts.sessionId)
       if (!f) return 'Sesi tidak ditemukan'
       const m = meta(f)
+      const source = this.sourceOf(f.id)
+      const info = sourceList().find(x => x.id === source)
+      if (info && !info.ready) return `Akun ${info.label} yang dipakai sesi ini belum siap. Pilih akun lain lewat angka penggunaan di kolom ketik.`
+      const want = this.pref(f.id).model
+      const lost = this.pin(f.id, source)
       const p = this.pref(f.id)
       const r = new Run(this, {
-        sessionId: f.id, cwd: realCwd(m.cwd), mode: DEFAULT_MODE, title: m.title, model: p.model ?? 'default', effort: p.effort,
-        source: this.sourceOf(f.id), compactWindow: this.saved.compactWindow, tokens: lastContextTokens(f),
+        sessionId: f.id, cwd: realCwd(m.cwd), mode: DEFAULT_MODE, title: m.title, model: lost ? want : p.model ?? 'default', effort: p.effort,
+        source, compactWindow: this.saved.compactWindow, tokens: lastContextTokens(f),
       })
       this.runs.set(f.id, r)
-      r.send(opts.text, images)
+      r.send(opts.text, images, opts.uuid)
       return null
     }
     if (opts.model && (opts.model === 'default' ? sourceType(this.saved.source) === 'claude' : this.canonical(this.saved.source, opts.model))) {

@@ -92,7 +92,7 @@ export default function NewSession() {
           </Pressable>
           {/* sumber AI, autocompact, dan kuota paket, sama dengan chip Penggunaan di web */}
           <Pressable style={s.usage} onPress={() => { c.requestUsage(); setUsageOpen(true) }} hitSlop={6}>
-            <Text style={s.usageText} numberOfLines={1}>{liveLine(c.plan) || 'Penggunaan'}</Text>
+            <Text style={s.usageText} numberOfLines={1}>{liveLine(c.planOf()) || 'Penggunaan'}</Text>
           </Pressable>
         </View>
       </View>
