@@ -6,6 +6,7 @@ import { useClient } from '../lib/client'
 import { drawer } from '../lib/drawer'
 import { C } from '../lib/theme'
 import { DEFAULT_TYPE, TOTP_TYPE, TYPES, addExtraType, cleanType, extraTypes, removeExtraType, setCreds, setRevealed, typeOf, useCreds } from '../web/creds'
+import CredImport from './CredImport'
 import Icon from './Icon'
 import Sheet, { Group, Row, SectionLabel } from './Sheet'
 
@@ -39,6 +40,7 @@ export default function CredPanel() {
   const [menuErr, setMenuErr] = useState('')
   const [extra, setExtra] = useState<string[]>(() => extraTypes())
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [isSet, setIsSet] = useState<boolean | null>(null) // password halaman Cred sudah ada?
   const [pw2, setPw2] = useState('')
@@ -157,6 +159,9 @@ export default function CredPanel() {
             <Icon name="folder" size={16} color={C.text} />
             <Text style={s.newFolderText}>Folder baru</Text>
           </Pressable>
+          <Pressable style={s.newFolder} onPress={() => setImporting(true)} accessibilityLabel="Impor JSON">
+            <Icon name="upload" size={17} color={C.text} />
+          </Pressable>
         </View>
       )}
       <View style={s.search}>
@@ -247,6 +252,17 @@ export default function CredPanel() {
           </>
         ) : null}
       </Sheet>
+
+      <CredImport
+        visible={importing}
+        folders={[...byType.keys(), TOTP_TYPE]}
+        onClose={() => setImporting(false)}
+        onDone={t => {
+          setImporting(false)
+          setOpen(o => new Set(o).add(t))
+          if (t === TOTP_TYPE) openCred('/cred?totp=1')
+        }}
+      />
 
       <Sheet visible={adding} onClose={() => { setAdding(false); setMenuErr('') }} title="Folder baru">
         <TextInput style={s.input} value={folderName} onChangeText={setFolderName} autoFocus maxLength={24} autoCorrect={false} placeholder="Nama folder, misalnya Odoo" placeholderTextColor={C.faint} onSubmitEditing={addFolder} />

@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG_DIR } from './config.ts'
-import type { CredGroup, CredReveal, CredTotpFeed } from '../../shared/protocol.ts'
+import type { CredGroup, CredImport, CredReveal, CredTotpFeed } from '../../shared/protocol.ts'
 import { parseSeed, totpAt, windowEnd } from './totp.ts'
 
 // Kredensial untuk agen AI (halaman Cred): disimpan di Bima, tidak pernah masuk percakapan. Agen hanya tahu NAMA variabel
@@ -317,7 +317,7 @@ export function importGroups(label: string, groups: { name: string; type: string
       const fields: Record<string, string> = {}
       for (const [k, v] of Object.entries(g.fields)) {
         if (!KEY.test(k)) throw new CredError(`Nama kunci ${k} di grup ${g.name} tidak valid`)
-        if (typeof v !== 'string' || v === '') throw new CredError(`Kunci ${k} di grup ${g.name} kosong`)
+        if (typeof v !== 'string') throw new CredError(`Isi kunci ${k} di grup ${g.name} harus teks`)
         fields[k.toUpperCase()] = v
       }
       if (!Object.keys(fields).length) throw new CredError(`Grup ${g.name} tanpa kunci`)
@@ -326,6 +326,65 @@ export function importGroups(label: string, groups: { name: string; type: string
     }
   })
   return groups.length
+}
+
+// Impor satu berkas JSON dari tab Cred: { "grup": { "KUNCI": "nilai" } }. Seluruh berkas masuk ke satu jenis (folder).
+// Nama dirapikan (grup huruf kecil, kunci huruf besar, spasi jadi - atau _). Semua yang salah dikumpulkan jadi satu pesan yang hanya
+// menyebut nama grup dan kunci, tidak pernah nilainya.
+const IMPORT_GROUPS = 500
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+export function parseImport(text: string): { name: string; fields: Record<string, string> }[] {
+  let data: unknown
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch (e) {
+    // pesan asli JSON.parse bisa memuat potongan isi berkas, jadi hanya letaknya yang diambil
+    const at = /line (\d+) column (\d+)/.exec((e as Error).message)
+    throw new CredError(`Berkas ini bukan JSON yang valid${at ? ` (periksa baris ${at[1]}, kolom ${at[2]})` : ''}`)
+  }
+  if (!isObject(data)) throw new CredError('Isi berkas harus objek: { "nama-grup": { "KUNCI": "nilai" } }')
+  const entries = Object.entries(data)
+  if (!entries.length) throw new CredError('Berkas ini tidak berisi grup')
+  if (entries.length > IMPORT_GROUPS) throw new CredError(`Terlalu banyak grup (maksimal ${IMPORT_GROUPS} per berkas)`)
+  const existing = read()
+  const errors: string[] = []
+  const out = new Map<string, Record<string, string>>()
+  for (const [rawName, rawFields] of entries) {
+    const name = rawName.trim().toLowerCase().replace(/\s+/g, '-')
+    const label = `Grup "${rawName.slice(0, 40)}"`
+    if (!NAME.test(name)) errors.push(`${label}: nama hanya huruf, angka, - dan _ (maksimal 32 karakter)`)
+    else if (name === 'google') errors.push(`${label}: nama ini dipakai koneksi Google`)
+    else if (Object.hasOwn(existing, name)) errors.push(`${label}: sudah ada di Cred`)
+    else if (out.has(name)) errors.push(`${label}: dobel di berkas ini`)
+    if (!isObject(rawFields) || !Object.keys(rawFields).length) {
+      errors.push(`${label}: isinya harus { "KUNCI": "nilai" }, minimal satu kunci`)
+      continue
+    }
+    const fields: Record<string, string> = {}
+    for (const [rawKey, v] of Object.entries(rawFields)) {
+      const key = rawKey.trim().toUpperCase().replace(/[\s-]+/g, '_')
+      if (!KEY.test(key)) errors.push(`${label}: kunci "${rawKey.slice(0, 40)}" hanya huruf, angka, dan _ (diawali huruf, maksimal 40)`)
+      else if (Object.hasOwn(fields, key)) errors.push(`${label}: kunci ${key} dobel`)
+      else if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') errors.push(`${label}: nilai ${key} harus teks`)
+      else fields[key] = String(v)
+    }
+    out.set(name, fields)
+  }
+  if (errors.length) throw new CredError([...errors.slice(0, 8), ...(errors.length > 8 ? [`dan ${errors.length - 8} masalah lain`] : [])].join('\n'))
+  return [...out].map(([name, fields]) => ({ name, fields }))
+}
+
+// check: hanya memeriksa dan mengembalikan nama grup dan variabelnya untuk pratinjau. Impor ditolak utuh kalau ada satu saja yang salah.
+export function importCreds(text: string, type: string, check: boolean): CredImport | CredGroup[] {
+  const groups = parseImport(text)
+  if (check) {
+    return { groups: groups.map(g => ({ name: g.name, fields: Object.entries(g.fields).map(([key, v]) => ({ key, variable: varName(g.name, key), ...(v === '' ? { empty: true } : {}) })) })) }
+  }
+  const folder = type.trim() ? normType(type) : ''
+  if (!folder || (folder === DEFAULT_TYPE && type.trim().toUpperCase() !== DEFAULT_TYPE)) throw new CredError('Nama folder kosong atau tidak valid')
+  importGroups(`import ${folder} (${groups.length} grup)`, groups.map(g => ({ ...g, type: folder })))
+  return listCreds()
 }
 
 // daftar cadangan terbaru dulu (tanpa isi), dan pemulihan cadangan terakhir. Cadangan yang dipulihkan dihapus,
@@ -431,10 +490,11 @@ export function deleteGroups(names: string[], password: string): CredGroup[] {
   })
 }
 
-// aksi massal dari sidebar: pindah jenis (tanpa password, hanya label) dan hapus (dengan password)
+// aksi massal dari sidebar: impor JSON, pindah jenis (tanpa password, hanya label), dan hapus (dengan password)
 export function credBulkApi(method: string, action: string, input: Record<string, unknown>): [number, unknown] {
   try {
     if (method !== 'POST') return [405, { error: 'Gunakan POST' }]
+    if (action === 'import') return [200, importCreds(String(input.json ?? ''), String(input.type ?? ''), input.check === true)]
     const groups = [...new Set(Array.isArray(input.groups) ? input.groups.filter((g): g is string => typeof g === 'string') : [])]
     if (!groups.length) throw new CredError('Pilih minimal satu grup')
     if (groups.length > 500) throw new CredError('Terlalu banyak grup sekaligus')

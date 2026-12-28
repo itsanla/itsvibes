@@ -138,11 +138,11 @@ function json(res: http.ServerResponse, status: number, data: unknown) {
   res.end(JSON.stringify(data))
 }
 
-async function body(req: http.IncomingMessage): Promise<any> {
+async function body(req: http.IncomingMessage, max = 16_384): Promise<any> {
   let raw = ''
   for await (const chunk of req) {
     raw += chunk
-    if (raw.length > 16_384) throw new Error('terlalu besar')
+    if (raw.length > max) throw new Error('terlalu besar')
   }
   return raw ? JSON.parse(raw) : {}
 }
@@ -387,10 +387,11 @@ const server = http.createServer(async (req, res) => {
         const method = req.method ?? 'GET'
         return json(res, ...credsApi(method, decodeURIComponent(url.pathname.slice('/api/creds/'.length)), method === 'GET' || method === 'DELETE' ? {} : await body(req)))
       }
-      // aksi massal dari sidebar Cred: /api/cred-bulk/move (tanpa password) dan /api/cred-bulk/delete (dengan password halaman)
+      // aksi massal dari sidebar Cred: /api/cred-bulk/import (satu berkas JSON), /move (tanpa password), dan /delete (dengan password halaman)
       if (url.pathname.startsWith('/api/cred-bulk/')) {
         const method = req.method ?? 'GET'
-        return json(res, ...credBulkApi(method, url.pathname.slice('/api/cred-bulk/'.length), method === 'POST' ? await body(req) : {}))
+        const action = url.pathname.slice('/api/cred-bulk/'.length)
+        return json(res, ...credBulkApi(method, action, method === 'POST' ? await body(req, action === 'import' ? 2 * 1024 * 1024 : undefined) : {}))
       }
       // kode TOTP berjalan (tanpa seed dan tanpa password halaman)
       if (url.pathname === '/api/cred-totp') {

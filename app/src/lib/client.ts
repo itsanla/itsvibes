@@ -4,7 +4,7 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, LoginJob, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredImport, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, LoginJob, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
 
 const SEND_LOST = 'Bima tidak menjawab dalam 15 detik, jaringan kemungkinan tidak stabil. Pesan belum pasti terkirim.'
 
@@ -365,6 +365,13 @@ class Client {
   }
   deleteCreds(groups: string[], password: string) {
     return this.api<CredGroup[]>('/api/cred-bulk/delete', 'POST', { groups, password })
+  }
+  // impor satu berkas JSON jadi satu folder: periksa dulu (nama grup dan variabel saja), lalu simpan
+  checkCredImport(json: string) {
+    return this.api<CredImport>('/api/cred-bulk/import', 'POST', { json, check: true })
+  }
+  importCreds(json: string, type: string) {
+    return this.api<CredGroup[]>('/api/cred-bulk/import', 'POST', { json, type })
   }
   // kode TOTP berjalan untuk grup berjenis TOTP (dihitung di server; seed tidak ikut)
   credTotp() {

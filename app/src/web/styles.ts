@@ -575,5 +575,12 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-cred-crumb-sep { color: var(--faint); }
 .iv-cred-picker-list { max-height: 260px; overflow-y: auto; }
 .iv-cred-folder { margin-top: 6px; }
+.iv-cred-import { display: flex; flex-direction: column; gap: 10px; }
+.iv-cred-import .iv-cred-hint, .iv-cred-import .iv-cred-label { margin: 0; }
+.iv-cred-drop { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; padding: 10px 14px; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--dim); font-weight: 600; } .iv-cred-drop span { min-width: 0; overflow-wrap: anywhere; }
+.iv-cred-drop:hover, .iv-cred-drop.over { border-color: var(--accent); color: var(--text); background: var(--hover); }
+.iv-cred-import-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.iv-cred-import-list > div { padding: 8px 12px; border-top: 1px solid var(--border); } .iv-cred-import-list > div:first-child { border-top: 0; }
+.iv-cred-import-list b { display: block; font-size: 13.5px; } .iv-cred-import-list span { font-family: var(--mono); font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
 .iv-cred-code { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--code); color: var(--dim); font-family: var(--mono); font-size: 12px; overflow-x: auto; }
 `

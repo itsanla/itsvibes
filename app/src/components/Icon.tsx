@@ -11,6 +11,7 @@ const PATHS: Record<string, string[]> = {
   home: ['M3.5 11.5L12 4l8.5 7.5', 'M5.5 10v10h4.5v-5.5h4V20h4.5V10'],
   grid: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
+  upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M5 20h14'],
   download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
   chevronRight: ['M9 6l6 6-6 6'],
   chevronDown: ['M6 9l6 6 6-6'],

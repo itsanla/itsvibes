@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { CredGroup } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import CredConfirm from './CredConfirm'
+import CredImport from './CredImport'
 import { DEFAULT_TYPE, TOTP_TYPE, TYPES, addExtraType, cleanType, extraTypes, removeExtraType, setCreds, setRevealed, typeOf, useCreds } from './creds'
 import { I } from './ui'
 
@@ -28,6 +29,7 @@ export default function CredPanel() {
   const [closed, setClosed] = useState<Set<string>>(() => new Set()) // folder yang sengaja ditutup, walau grupnya sedang dibuka
   const [extra, setExtra] = useState<string[]>(() => extraTypes())
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [query, setQuery] = useState('')
   const [addName, setAddName] = useState('')
   const [addErr, setAddErr] = useState('')
@@ -181,6 +183,7 @@ export default function CredPanel() {
       </button>
       <div className="iv-folder-bar">
         <button className="iv-btn-mini" onClick={() => { setAdding(!adding); setAddErr('') }}><I n="plus" s={15} w={2.2} /> Folder baru</button>
+        <button className="iv-btn-mini" style={{ marginLeft: 6 }} onClick={() => setImporting(true)} title="Satu berkas JSON jadi satu folder berisi banyak grup"><I n="upload" s={15} /> Impor JSON</button>
       </div>
       {adding ? (
         <form className="iv-folder-add" onSubmit={e => { e.preventDefault(); addFolder() }} onKeyDown={e => e.key === 'Escape' && setAdding(false)}>
@@ -321,6 +324,18 @@ export default function CredPanel() {
           </div>
         ))}
       </div>
+      {importing ? (
+        <CredImport
+          folders={[...byType.keys(), TOTP_TYPE]}
+          onClose={() => setImporting(false)}
+          onDone={t => {
+            setImporting(false)
+            setClosed(s => { const n = new Set(s); n.delete(t); return n })
+            setOpen(s => new Set(s).add(t))
+            if (t === TOTP_TYPE) router.push('/cred?totp=1')
+          }}
+        />
+      ) : null}
       {pending ? (
         <CredConfirm title={pending.title} confirm={`Hapus ${pending.groups.length} grup`} onClose={() => setPending(null)} onConfirm={pw => remove(pending, pw)}>
           Akan dihapus beserta nilainya: {pending.what}.

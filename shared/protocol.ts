@@ -45,6 +45,8 @@ export interface TermSession { id: string; name: string; cwd: string; created: n
 export interface CredField { key: string; variable: string; empty?: boolean }
 // type = jenis (PAT, MCP, OAuth, SSH, TOTP, ...): folder di sidebar dan sheet di spreadsheet
 export interface CredGroup { name: string; type: string; fields: CredField[] }
+// pratinjau impor JSON: grup dan variabel yang akan dibuat, tanpa nilainya
+export interface CredImport { groups: { name: string; fields: CredField[] }[] }
 // kode TOTP berjalan per grup berjenis TOTP; seed tidak pernah ikut. expires = ms saat kode berganti, now = jam server (ms)
 export interface CredTotp { name: string; code: string | null; period: number; expires: number }
 export interface CredTotpFeed { now: number; items: CredTotp[] }
