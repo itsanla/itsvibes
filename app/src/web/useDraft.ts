@@ -1,30 +1,19 @@
 import { useCallback, useState } from 'react'
 import type { Attachment } from '../lib/images'
+import { readDraft, saveDraft } from './promptStore'
 
 // Draf pesan yang belum terkirim, per sesi ('new' untuk halaman sesi baru). Teks di localStorage (sinkron, langsung ada saat
-// dibuka); lampiran di IndexedDB karena gambar base64 terlalu besar untuk localStorage. Sama-sama bertahan saat aplikasi ditutup.
+// dibuka) dan dicadangkan ke Bima (promptStore); lampiran di IndexedDB karena gambar base64 terlalu besar untuk localStorage. Sama-sama bertahan saat aplikasi ditutup.
 
-const TEXT = 'itsvibes.draft.'
 const DB = 'itsvibes-drafts'
 const STORE = 'att'
 
 export function useDraftText(key: string): [string, (v: string) => void] {
-  const [text, set] = useState(() => {
-    try {
-      return window.localStorage.getItem(TEXT + key) ?? ''
-    } catch {
-      return ''
-    }
-  })
+  const [text, set] = useState(() => readDraft(key))
   const setText = useCallback(
     (v: string) => {
       set(v)
-      try {
-        if (v) window.localStorage.setItem(TEXT + key, v)
-        else window.localStorage.removeItem(TEXT + key)
-      } catch {
-        // penyimpanan penuh atau mode privat: draf hanya bertahan selama halaman terbuka
-      }
+      saveDraft(key, v)
     },
     [key],
   )

@@ -73,6 +73,10 @@ deploy/build-web.sh      # hasil ke ~/.itsvibes/state/web, langsung tampil tanpa
   disembunyikan), kolom percakapan 820 px, panel Penggunaan di kanan (konteks per kategori + kuota paket).
 - Menu mengambang (bukan bottom sheet): model + Upaya dalam satu menu, mode izin, folder kerja sesi baru; Pengaturan dan
   pintasan berupa dialog. Blok tool diperluas di tempat dengan tampilan diff merah/hijau untuk Edit/Write.
+- Prompt: setiap ketikan disimpan di browser lalu dicadangkan ke Bima (`~/.itsvibes/state/prompts/`), termasuk tulisan yang
+  terhapus sebelum dikirim. Alt+↑/↓ menelusuri prompt terkirim, Alt+Shift+↑ membuka riwayat semua sesi dengan pencarian.
+- Navigasi keyboard: Alt+S/F/C/T pindah tab, Alt+1-9 buka sesi sesuai urutan sidebar, Alt+0 masuk ke sidebar, Ctrl+I ke
+  kolom ketik. Di dalam terminal hanya Alt+S dan Alt+angka.
 - Pintasan: Enter kirim, Shift+Enter baris baru, Esc hentikan, Ctrl+K cari, Ctrl+Shift+O sesi baru, Ctrl+B sidebar,
   Ctrl+\ panel, `/` fokus kolom ketik, `?` bantuan. Ctrl+V atau seret-lepas untuk lampiran gambar.
 - Judul tab menampilkan "(N)" untuk permintaan yang menunggu jawaban dan "●" saat Claude bekerja.

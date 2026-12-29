@@ -4,13 +4,13 @@ import { createPortal } from 'react-dom'
 // ---------- keadaan antarmuka desktop (disimpan di localStorage) ----------
 
 // sideMode: isi sidebar, daftar sesi, pintasan folder (mode Folder), pohon berkas project (mode Kode, codeRoot = folder project), grup kredensial (Cred), atau sesi terminal (Terminal)
-interface UIState { sidebarOpen: boolean; sidebarWidth: number; sideMode: 'sesi' | 'folder' | 'kode' | 'cred' | 'terminal'; codeRoot?: string; panelOpen: boolean; terminal: string | null; settings: boolean; shortcuts: boolean; search: boolean }
+interface UIState { sidebarOpen: boolean; sidebarWidth: number; sideMode: 'sesi' | 'folder' | 'kode' | 'cred' | 'terminal'; codeRoot?: string; panelOpen: boolean; terminal: string | null; settings: boolean; shortcuts: boolean; search: boolean; prompts: boolean }
 const KEY = 'itsvibes.ui'
-const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, sideMode: 'sesi', panelOpen: false, terminal: null, settings: false, shortcuts: false, search: false }
+const defaults: UIState = { sidebarOpen: true, sidebarWidth: 300, sideMode: 'sesi', panelOpen: false, terminal: null, settings: false, shortcuts: false, search: false, prompts: false }
 
 function load(): UIState {
   try {
-    return { ...defaults, ...JSON.parse(window.localStorage.getItem(KEY) ?? '{}'), settings: false, shortcuts: false, panelOpen: false, terminal: null, search: false }
+    return { ...defaults, ...JSON.parse(window.localStorage.getItem(KEY) ?? '{}'), settings: false, shortcuts: false, panelOpen: false, terminal: null, search: false, prompts: false }
   } catch {
     return defaults
   }

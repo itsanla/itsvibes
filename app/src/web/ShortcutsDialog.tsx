@@ -4,6 +4,12 @@ const ROWS: [string[], string][] = [
   [['Enter'], 'Kirim pesan'],
   [['Shift', 'Enter'], 'Baris baru'],
   [['Esc'], 'Hentikan Claude yang sedang bekerja (saat kolom ketik aktif)'],
+  [['Alt', '↑'], 'Prompt sebelumnya (Alt+↓ berikutnya)'],
+  [['Alt', 'Shift', '↑'], 'Riwayat prompt semua sesi'],
+  [['Ctrl', 'I'], 'Ke kolom ketik'],
+  [['Alt', 'S'], 'Tab Sesi (F Folder, C Cred, T Terminal)'],
+  [['Alt', '1-9'], 'Buka sesi sesuai urutan di sidebar, tahan Alt untuk melihat nomornya'],
+  [['Alt', '0'], 'Ke sidebar: ↑↓ atau PgUp/PgDn memilih, Enter membuka, Esc ke kolom ketik'],
   [['Ctrl', 'K'], 'Cari sesi'],
   [['Ctrl', 'Shift', 'O'], 'Sesi baru'],
   [['Ctrl', 'B'], 'Tampilkan atau sembunyikan sidebar'],
@@ -26,7 +32,7 @@ export default function ShortcutsDialog() {
           ))}
         </tbody>
       </table>
-      <p style={{ color: 'var(--faint)', fontSize: 12 }}>Di Mac, Ctrl diganti Cmd.</p>
+      <p style={{ color: 'var(--faint)', fontSize: 12 }}>Di Mac, Ctrl diganti Cmd dan Alt adalah Option. Di dalam terminal hanya Alt+S dan Alt+angka yang berlaku.</p>
     </Dialog>
   )
 }

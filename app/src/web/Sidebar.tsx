@@ -1,5 +1,5 @@
 import { router, usePathname } from 'expo-router'
-import { type MouseEvent, useMemo, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionSummary } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { sessionSub } from '../lib/format'
@@ -7,35 +7,8 @@ import CodePanel from './CodePanel'
 import CredPanel from './CredPanel'
 import FolderPanel from './FolderPanel'
 import TerminalPanel from './TerminalPanel'
-import { getLast } from './last'
+import { focusComposer, groupSessions, moveInSidebar, setBrowse, setShownSessions, showTab, useKeys, type SessionGroup } from './nav'
 import { Dialog, I, setUI, useUI } from './ui'
-
-function bucket(ms: number): string {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const day = 86_400_000
-  if (ms >= today.getTime()) return 'Hari ini'
-  if (ms >= today.getTime() - day) return 'Kemarin'
-  if (ms >= today.getTime() - 7 * day) return '7 hari terakhir'
-  if (ms >= today.getTime() - 30 * day) return 'Lebih dari seminggu lalu'
-  return 'Lebih dari sebulan lalu'
-}
-
-function groupSessions(list: SessionSummary[]): { label: string; items: SessionSummary[] }[] {
-  const attention = list.filter(s => s.pending > 0 || s.status === 'waiting')
-  const running = list.filter(s => !attention.includes(s) && (s.status === 'running' || s.status === 'starting'))
-  const rest = list.filter(s => !attention.includes(s) && !running.includes(s))
-  const groups: { label: string; items: SessionSummary[] }[] = []
-  if (attention.length) groups.push({ label: 'Perlu jawaban', items: attention })
-  if (running.length) groups.push({ label: 'Berjalan', items: running })
-  for (const s of rest) {
-    const label = bucket(s.lastAt ?? s.mtime)
-    const g = groups.find(x => x.label === label)
-    if (g) g.items.push(s)
-    else groups.push({ label, items: [s] })
-  }
-  return groups
-}
 
 // sesi yang sedang bekerja atau terbuka di terminal tidak bisa dipilih untuk dihapus
 const locked = (s: SessionSummary) => s.pending > 0 || s.status === 'running' || s.status === 'starting' || s.status === 'waiting' || s.status === 'terminal'
@@ -69,11 +42,24 @@ export default function Sidebar() {
     cancelled.current = false
   }
 
-  const groups = useMemo(() => {
+  const fresh = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const list = c.sessions.filter(s => !needle || s.title.toLowerCase().includes(needle) || s.cwd.toLowerCase().includes(needle))
-    return groupSessions([...list].sort((a, b) => (b.lastAt ?? b.mtime) - (a.lastAt ?? a.mtime)))
+    return groupSessions(list)
   }, [c.sessions, q])
+  // selama Alt ditahan atau daftar ditelusuri dengan keyboard, urutan dikunci supaya nomor dan baris tidak bergeser
+  const keys = useKeys()
+  const hold = keys.alt || keys.browse
+  const [held, setHeld] = useState<SessionGroup[] | null>(null)
+  if (hold && !held) setHeld(fresh)
+  else if (!hold && held) setHeld(null)
+  const groups = held ?? fresh
+  const order = groups.flatMap(g => g.items).map(s => s.id)
+  const orderKey = ui.sideMode === 'sesi' ? order.slice(0, 9).join() : null
+  useEffect(() => {
+    setShownSessions(orderKey === null ? null : orderKey.split(',').filter(Boolean))
+    return () => setShownSessions(null)
+  }, [orderKey])
 
   const toggle = (id: string) => {
     const next = new Set(picked)
@@ -111,29 +97,6 @@ export default function Sidebar() {
     : c.conn === 'unauthorized' ? { cls: 'err', text: 'Token tidak berlaku' }
     : { cls: 'err', text: 'Terputus' }
   const notif = c.notifierOn
-  // tab Sesi/Folder sekaligus berpindah halaman: ke sesi atau folder yang terakhir dibuka di web ini
-  const path = usePathname()
-  const showSesi = () => {
-    setUI({ sideMode: 'sesi' })
-    if (!path.startsWith('/folder') && !path.startsWith('/code') && !path.startsWith('/cred') && !path.startsWith('/terminal')) return
-    const id = getLast().chat
-    router.push(id && (!c.sessions.length || c.sessions.some(s => s.id === id)) ? `/session/${id}` : '/')
-  }
-  const showFolder = () => {
-    setUI({ sideMode: 'folder' })
-    if (path.startsWith('/folder')) return
-    const folder = getLast().folder
-    router.push(folder ? `/folder?path=${encodeURIComponent(folder)}` : '/folder')
-  }
-  const showCred = () => {
-    setUI({ sideMode: 'cred' })
-    if (!path.startsWith('/cred')) router.push('/cred?new=1')
-  }
-  // tab Terminal: sesi terminal yang terakhir dipakai (TermView memilihnya sendiri bila ?id= kosong)
-  const showTerminal = () => {
-    setUI({ sideMode: 'terminal' })
-    if (!path.startsWith('/terminal')) router.push('/terminal')
-  }
   const folderMode = ui.sideMode !== 'sesi'
   const inFolder = ui.sideMode === 'folder' || ui.sideMode === 'kode' // mode Kode adalah bagian dari tab Folder
   // sesi yang prosesnya hidup (titik di daftar sesi), ditandai di tab Sesi selama mode Folder supaya tidak terlewat
@@ -143,7 +106,19 @@ export default function Sidebar() {
   const liveTitle = [asking ? `${asking} perlu jawaban` : '', working ? `${working} berjalan` : '', live.length - asking - working ? `${live.length - asking - working} siap` : ''].filter(Boolean).join(', ')
 
   return (
-    <aside className="iv-side" style={{ width: ui.sidebarWidth }}>
+    <aside
+      className="iv-side"
+      style={{ width: ui.sidebarWidth }}
+      onFocus={e => (e.target as HTMLElement).tagName === 'INPUT' && setBrowse(false)}
+      onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node | null) && setBrowse(false)}
+      onKeyDown={e => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).tagName === 'INPUT') return
+        if (e.key === 'Escape' && keys.browse) {
+          e.preventDefault()
+          focusComposer(c)
+        } else if (moveInSidebar(e.key)) e.preventDefault()
+      }}
+    >
       <div className="iv-side-head">
         <span className="iv-brand">itsvibes</span>
         <div className="iv-spacer" />
@@ -159,14 +134,14 @@ export default function Sidebar() {
       </div>
       {/* empat tab: ikon di atas label kecil, supaya tetap lega di sidebar sempit */}
       <div className="iv-tabs iv-tabs-ico" role="tablist">
-        <button role="tab" aria-selected={!folderMode} className={folderMode ? '' : 'on'} onClick={showSesi} title={folderMode && live.length ? liveTitle : 'Sesi'}>
+        <button role="tab" aria-selected={!folderMode} className={folderMode ? '' : 'on'} onClick={() => showTab(c, 'sesi')} title={folderMode && live.length ? liveTitle : 'Sesi (Alt+S)'}>
           <I n="chat" s={17} />
           <span>Sesi</span>
           {folderMode && live.length ? <span className={`iv-tab-badge${asking ? ' warn' : working ? ' run' : ''}`}>{live.length}</span> : null}
         </button>
-        <button role="tab" aria-selected={inFolder} className={inFolder ? 'on' : ''} onClick={showFolder} title="Folder"><I n="folder" s={17} /><span>Folder</span></button>
-        <button role="tab" aria-selected={ui.sideMode === 'cred'} className={ui.sideMode === 'cred' ? 'on' : ''} onClick={showCred} title="Cred"><I n="key" s={17} /><span>Cred</span></button>
-        <button role="tab" aria-selected={ui.sideMode === 'terminal'} className={ui.sideMode === 'terminal' ? 'on' : ''} onClick={showTerminal} title="Terminal"><I n="terminal" s={17} /><span>Terminal</span></button>
+        <button role="tab" aria-selected={inFolder} className={inFolder ? 'on' : ''} onClick={() => showTab(c, 'folder')} title="Folder (Alt+F)"><I n="folder" s={17} /><span>Folder</span></button>
+        <button role="tab" aria-selected={ui.sideMode === 'cred'} className={ui.sideMode === 'cred' ? 'on' : ''} onClick={() => showTab(c, 'cred')} title="Cred (Alt+C)"><I n="key" s={17} /><span>Cred</span></button>
+        <button role="tab" aria-selected={ui.sideMode === 'terminal'} className={ui.sideMode === 'terminal' ? 'on' : ''} onClick={() => showTab(c, 'terminal')} title="Terminal (Alt+T)"><I n="terminal" s={17} /><span>Terminal</span></button>
       </div>
       {ui.sideMode === 'kode' && ui.codeRoot ? <CodePanel /> : inFolder ? <FolderPanel /> : ui.sideMode === 'cred' ? <CredPanel /> : ui.sideMode === 'terminal' ? <TerminalPanel /> : (<>
       <button className="iv-new" onClick={newSession}>
@@ -232,6 +207,7 @@ export default function Sidebar() {
                   ) : <div className="iv-item-title">{s.title}</div>}
                   <div className="iv-item-sub">{sessionSub(s)}</div>
                 </div>
+                {keys.badge && order.indexOf(s.id) < 9 ? <span className="iv-key iv-nth">{order.indexOf(s.id) + 1}</span> : null}
                 {s.pending > 0 ? <span className="iv-badge">{s.pending}</span>
                   : s.status === 'running' || s.status === 'starting' ? <span className="iv-dot run" title="Berjalan" />
                   : s.status === 'waiting' ? <span className="iv-dot warn" title="Menunggu kamu" />

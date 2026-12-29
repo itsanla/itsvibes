@@ -234,3 +234,10 @@ export type BrowserClientMsg =
   | { t: 'select'; id: string | null } // null = ikuti tab yang sedang dipakai
   | { t: 'newtab'; url?: string }
   | { t: 'closetab'; id: string }
+
+// ---------- cadangan prompt (/api/prompts) ----------
+// sent: terkirim; draft: sedang diketik (satu per sesi); old: tulisan panjang yang terhapus atau tertimpa sebelum dikirim
+// session: id sesi, 'new' untuk halaman sesi baru, '' kalau tidak diketahui (riwayat dari sebelum dicadangkan)
+export interface PromptItem { id: string; kind: 'sent' | 'draft' | 'old'; session: string; text: string; at: number }
+export interface PromptList { items: PromptItem[]; total: number }
+export interface PromptPush { items?: PromptItem[]; drafts?: { session: string; text: string; at: number }[] }

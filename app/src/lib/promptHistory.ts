@@ -1,6 +1,7 @@
 import { kv } from './kv'
 
-// Riwayat prompt yang berhasil terkirim, untuk PgUp/PgDn di kolom ketik web (seperti riwayat bash) dan tombol riwayat di HP.
+// Riwayat prompt yang berhasil terkirim, untuk Alt+panah di kolom ketik web (seperti riwayat bash) dan tombol riwayat di HP.
+// Di web daftar ini hanya salinan cepat; cadangan lengkapnya di Bima (web/promptStore.ts).
 // Terbaru paling akhir. Satu daftar untuk semua sesi, disimpan di perangkat ini, maks 200 entri.
 const KEY = 'itsvibes.history'
 const MAX = 200
@@ -12,6 +13,10 @@ export function loadPrompts(): string[] {
   } catch {
     return []
   }
+}
+
+export function savePrompts(list: string[]) {
+  kv.set(KEY, JSON.stringify(list.slice(-MAX)))
 }
 
 export function recordPrompt(text: string) {

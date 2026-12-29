@@ -21,6 +21,7 @@ import { Hub } from './runner.ts'
 import { OFFICE, officePdf } from './preview.ts'
 import { foldersApi } from './folders.ts'
 import { lastApi } from './last.ts'
+import { PROMPTS_MAX, promptsApi } from './prompts.ts'
 import { CRED_FILE, META_FILE, credBulkApi, credLockApi, credsApi, totpFeed } from './creds.ts'
 import { CALLBACK_PATH, googleApi, googleCallback } from './googleoauth.ts'
 import { credSyncApi, startCredSync } from './credsync.ts'
@@ -376,6 +377,11 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/last') {
         const method = req.method ?? 'GET'
         return json(res, ...lastApi(method, url, method === 'GET' ? {} : await body(req)))
+      }
+      // cadangan prompt: yang terkirim, versi lama, dan draf dari semua sesi (overlay riwayat di web)
+      if (url.pathname === '/api/prompts') {
+        const method = req.method ?? 'GET'
+        return json(res, ...promptsApi(method, url, method === 'GET' ? {} : await body(req, PROMPTS_MAX)))
       }
       // path project yang dihubungkan ke sesi (tombol Project di kolom ketik)
       if (url.pathname === '/api/projects') {

@@ -1,6 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
+import { forwardHotkeys } from './hotkeys'
 
 // Terminal shell di Bima: dibuka di drawer web (iframe) dan di sheet aplikasi Android (WebView).
 // Parameter lewat fragmen URL (#token=..&id=..&cwd=..&keys=1&fs=..) supaya token tidak tercatat di log proxy.
@@ -24,6 +25,8 @@ const note = (text: string) => {
   msg.textContent = text
   msg.hidden = !text
 }
+
+forwardHotkeys()
 
 const term = new Terminal({
   fontFamily: "ui-monospace, 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, monospace",

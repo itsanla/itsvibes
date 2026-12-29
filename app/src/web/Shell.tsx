@@ -1,12 +1,15 @@
 import { router, useGlobalSearchParams, usePathname } from 'expo-router'
 import { type ReactNode, useEffect } from 'react'
-import { useClient } from '../lib/client'
+import { client, useClient } from '../lib/client'
 import { CSS } from './styles'
 import SettingsDialog from './SettingsDialog'
 import ShortcutsDialog from './ShortcutsDialog'
 import SearchOverlay from './SearchOverlay'
+import PromptOverlay from './PromptOverlay'
 import { loadLast, remember } from './last'
+import { focusComposer, focusSidebar, getKeys, holdAlt, openNth, setBrowse, showTab, type Tab } from './nav'
 import { loadProjects } from './project'
+import { startPromptStore } from './promptStore'
 import Sidebar, { newSession } from './Sidebar'
 import UsagePanel from './UsagePanel'
 import TerminalDrawer from './Terminal'
@@ -15,6 +18,74 @@ import { getUI, setUI, useUI } from './ui'
 const typing = (t: EventTarget | null) => {
   const el = t as HTMLElement | null
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+}
+
+const TABS: Record<string, Tab> = { KeyS: 'sesi', KeyF: 'folder', KeyC: 'cred', KeyT: 'terminal' }
+
+// Alt+huruf dan Alt+angka, dibaca dari posisi tombol (di Mac, Option+huruf menghasilkan karakter lain). false = bukan pintasan
+function altKey(code: string): boolean {
+  const n = /^Digit(\d)$/.exec(code)?.[1]
+  if (!TABS[code] && !n) return false
+  if (TABS[code]) {
+    setBrowse(false)
+    setUI({ sidebarOpen: true, search: false, prompts: false })
+    showTab(client, TABS[code])
+  } else if (n === '0') focusSidebar()
+  else {
+    setBrowse(false)
+    openNth(client, Number(n))
+  }
+  return true
+}
+
+// Pintasan navigasi (Alt dan Ctrl+I). Mati di layar browser bersama: di sana semua tombol milik halaman yang dikendalikan.
+function useNavKeys(on: boolean) {
+  useEffect(() => {
+    if (!on) return
+    const down = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') return holdAlt(true)
+      if (!e.altKey) holdAlt(false)
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.shiftKey ? e.key !== 'ArrowUp' : !altKey(e.code)) return
+        e.preventDefault()
+        if (e.shiftKey) setUI({ prompts: true, search: false })
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyI') {
+        e.preventDefault()
+        setUI({ search: false, prompts: false })
+        focusComposer(client)
+      }
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt') return
+      if (getKeys().badge) e.preventDefault() // melepas Alt tanpa tombol lain memindahkan fokus ke menu browser
+      holdAlt(false)
+    }
+    const off = () => holdAlt(false)
+    // terminal (iframe) meneruskan Alt, Alt+S, dan Alt+angka
+    const message = (e: MessageEvent) => {
+      const m = e.data as { iv?: string; alt?: boolean; code?: string } | null
+      if (e.origin !== window.location.origin || m?.iv !== 'key') return
+      if (typeof m.alt === 'boolean') holdAlt(m.alt)
+      else if (m.code) {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        window.focus()
+        altKey(m.code)
+      }
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', off)
+    window.addEventListener('pointerdown', off)
+    window.addEventListener('message', message)
+    return () => {
+      off()
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', off)
+      window.removeEventListener('pointerdown', off)
+      window.removeEventListener('message', message)
+    }
+  }, [on])
 }
 
 // Pintasan keyboard global. Sengaja hanya kombinasi yang boleh dicegat browser (Ctrl+N, Ctrl+T, Ctrl+W tidak bisa).
@@ -72,10 +143,12 @@ export default function Shell({ children }: { children: ReactNode }) {
   const folderPath = useGlobalSearchParams<{ path?: string }>().path
   useHotkeys((path === '/folder' || path === '/code') && folderPath ? folderPath : '~', c.terminalEnabled)
   const signedIn = c.ready && c.paired
+  useNavKeys(signedIn && path !== '/browser')
   useEffect(() => {
     if (!signedIn) return
     loadLast(c)
     loadProjects(c)
+    startPromptStore()
   }, [c, signedIn])
   useEffect(() => {
     if (!signedIn) return
@@ -108,6 +181,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       {ui.settings ? <SettingsDialog /> : null}
       {ui.shortcuts ? <ShortcutsDialog /> : null}
       {ui.search ? <SearchOverlay /> : null}
+      {ui.prompts ? <PromptOverlay /> : null}
       {toast ? <div className="iv-toast" role="status">{toast}</div> : null}
     </>
   )

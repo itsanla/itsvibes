@@ -4,7 +4,7 @@ import Notifier from './notifier'
 import { storage } from './storage'
 import type {
   AgentInfo, AiSettings, Answer, ChatItem, ClientMessage, ContextInfo, EffortLevel, HistoryPage, ImageAttachment, ModelOption, PendingRequest,
-  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, FolderShortcut, CredGroup, CredImport, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, LoginJob, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
+  PermissionMode, PlanInfo, ServerMessage, SessionStatus, SessionSummary, ShellTask, SourceId, SearchResult, PromptList, PromptPush, FolderShortcut, CredGroup, CredImport, CredReveal, CredTotpFeed, CredSync, DriveFolder, GoogleStatus, LoginJob, TermSession, TreeListing, TreeSearch } from '../../../shared/protocol'
 
 const SEND_LOST = 'Bima tidak menjawab dalam 15 detik, jaringan kemungkinan tidak stabil. Pesan belum pasti terkirim.'
 
@@ -340,6 +340,16 @@ class Client {
   }
   removeFolder(id: string) {
     return this.api<FolderShortcut[]>(`/api/folders/${id}`, 'DELETE')
+  }
+  // cadangan prompt di Bima (terkirim, versi lama, dan draf semua sesi)
+  prompts(q = '', sentOnly = false) {
+    return this.api<PromptList>(`/api/prompts?q=${encodeURIComponent(q)}${sentOnly ? '&sent=1' : ''}`)
+  }
+  pushPrompts(p: PromptPush) {
+    return this.api<{ ok: true }>('/api/prompts', 'POST', p)
+  }
+  deletePrompt(text: string) {
+    return this.api<{ ok: true }>('/api/prompts', 'DELETE', { text })
   }
   // sesi dan folder terakhir dibuka di perangkat ini, disimpan di Bima (device: web atau mobile)
   getLast(device: 'web' | 'mobile') {

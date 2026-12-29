@@ -3,7 +3,6 @@ import type { ChatItem } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { groupItems } from '../lib/group'
 import { modelsFor } from '../lib/models'
-import { recordPrompt } from '../lib/promptHistory'
 import { useSendGuard } from '../lib/useSendGuard'
 import Composer from './Composer'
 import { FileCwd } from './FileLinks'
@@ -15,6 +14,7 @@ import AgentChip from './AgentChip'
 import { Message } from './Message'
 import { BrowserBadge, CompactBar, ShellBadge, WorkingRow } from './SessionBadges'
 import ToolBlock from './ToolBlock'
+import { sentPrompt } from './promptStore'
 import { Dialog, I, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
@@ -130,7 +130,7 @@ export default function SessionView({ id }: { id: string }) {
     const t = text.trim()
     void guard.run(`${t}|${att.items.map(a => a.uri).join()}`, async ref => {
       await c.send(t, { sessionId: id, images: att.items, ref })
-      recordPrompt(t)
+      sentPrompt(id, id, t)
       setText('')
       att.clear()
     })
@@ -190,7 +190,7 @@ export default function SessionView({ id }: { id: string }) {
               </>
             }
           />
-          <div className="iv-hint">Enter kirim · Shift+Enter baris baru · Ctrl+V tempel gambar · Esc hentikan · <button className="iv-tools-head" style={{ padding: 0, display: 'inline' }} onClick={() => setUI({ shortcuts: true })}>pintasan</button></div>
+          <div className="iv-hint">Enter kirim · Shift+Enter baris baru · Alt+↑ prompt sebelumnya · Alt+Shift+↑ riwayat · Esc hentikan · <button className="iv-tools-head" style={{ padding: 0, display: 'inline' }} onClick={() => setUI({ shortcuts: true })}>pintasan</button></div>
         </div>
         {switchTo ? (
           <Dialog title="Ganti model saat Claude bekerja?" width={440} onClose={() => setSwitchTo(null)}>

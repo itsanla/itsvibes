@@ -4,10 +4,10 @@ import type { EffortLevel } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
 import { shortPath } from '../lib/format'
 import { modelsFor } from '../lib/models'
-import { recordPrompt } from '../lib/promptHistory'
 import { useSendGuard } from '../lib/useSendGuard'
 import Composer from './Composer'
 import SessionTools from './SessionTools'
+import { sentPrompt } from './promptStore'
 import { I, Popover, setUI, useUI } from './ui'
 import { useAttach, useDrop } from './useAttach'
 import { useDraftText } from './useDraft'
@@ -39,7 +39,7 @@ export default function Welcome({ initialCwd }: { initialCwd?: string }) {
     const t = text.trim()
     void guard.run(`${t}|${att.items.map(a => a.uri).join()}|${model}|${effort}|${cwd}`, async ref => {
       const id = await c.send(t, { images: att.items, model, effort, cwd, ref })
-      recordPrompt(t)
+      sentPrompt('new', id, t)
       setText('')
       att.clear()
       router.push(`/session/${id}`)
@@ -111,7 +111,7 @@ export default function Welcome({ initialCwd }: { initialCwd?: string }) {
             onRemoveAttach={att.remove}
             extra={<>{folder}<SessionTools /></>}
           />
-          <div className="iv-hint">{guard.sending ? 'Mengirim…' : 'Enter kirim · Shift+Enter baris baru · PgUp riwayat · Ctrl+V tempel gambar'}</div>
+          <div className="iv-hint">{guard.sending ? 'Mengirim…' : 'Enter kirim · Shift+Enter baris baru · Alt+↑ prompt sebelumnya · Alt+Shift+↑ riwayat · Ctrl+V tempel gambar'}</div>
         </div>
       </div>
       {drag ? <div className="iv-dropmask">Lepas gambar untuk melampirkan</div> : null}

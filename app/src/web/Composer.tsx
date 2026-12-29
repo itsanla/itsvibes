@@ -1,13 +1,14 @@
-import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { loadPrompts } from '../lib/promptHistory'
 import { type Attachment, DOC_ACCEPT } from '../lib/images'
 import ModelChip from './ModelChip'
+import { bindComposer } from './promptStore'
 import { I } from './ui'
 import { useHeldSend } from '../lib/heldSend'
 import type { EffortLevel, ModelOption, SourceId } from '../../../shared/protocol'
 
 // Kolom ketik desktop: textarea yang tumbuh otomatis, lampiran gambar, chip model/upaya, kirim/hentikan.
-// Enter mengirim, Shift+Enter baris baru, Esc menghentikan Claude yang sedang bekerja, PgUp/PgDn menelusuri prompt yang pernah dikirim.
+// Enter mengirim, Shift+Enter baris baru, Esc menghentikan Claude yang sedang bekerja, Alt+panah atas/bawah menelusuri prompt yang pernah dikirim.
 export default function Composer(p: {
   value: string
   onChange: (v: string) => void
@@ -40,6 +41,7 @@ export default function Composer(p: {
   const recall = (dir: 1 | -1) => {
     const list = loadPrompts()
     const h = hist.current
+    if (h.pos >= 0 && p.value !== list[list.length - 1 - h.pos]) h.pos = -1 // isinya sudah berganti (terkirim atau diubah)
     const next = Math.min(Math.max(h.pos + dir, -1), list.length - 1)
     if (next === h.pos || !list.length) return
     if (h.pos === -1) h.draft = p.value
@@ -47,6 +49,10 @@ export default function Composer(p: {
     p.onChange(next === -1 ? h.draft : list[list.length - 1 - next])
   }
   const held = useHeldSend({ attachBusy: p.attachBusy, canSend: p.canSend, busy: p.busy, onSend: p.onSend })
+
+  // prompt yang dipilih di overlay riwayat masuk ke kolom ini
+  const { onChange } = p
+  useEffect(() => bindComposer(onChange), [onChange])
 
   useLayoutEffect(() => {
     const el = ta.current
@@ -86,11 +92,9 @@ export default function Composer(p: {
           p.onChange(e.target.value)
         }}
         onKeyDown={e => {
-          if (e.key === 'PageUp' || e.key === 'PageDown') {
-            if (loadPrompts().length) {
-              e.preventDefault()
-              recall(e.key === 'PageUp' ? 1 : -1)
-            }
+          if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault()
+            recall(e.key === 'ArrowUp' ? 1 : -1)
           } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             held.trySend()
