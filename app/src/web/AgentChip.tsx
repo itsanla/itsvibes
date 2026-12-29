@@ -9,8 +9,10 @@ import { Drawer, I, Popover } from './ui'
 // Chip sub-agent di samping chip model: daftar sub-agent sesi ini, dan laci berisi percakapan eksekusi satu sub-agent.
 
 const EMPTY: ChatItem[] = []
+const label = (a: AgentInfo) => (a.status === 'running' ? 'berjalan' : a.status === 'error' ? 'gagal' : a.status === 'stopped' ? 'dihentikan' : 'selesai')
 
 export default function AgentChip({ sessionId, agents }: { sessionId: string; agents: AgentInfo[] }) {
+  const c = useClient()
   const [openId, setOpenId] = useState<string | null>(null)
   if (!agents.length) return null
   const running = agents.filter(a => a.status === 'running').length
@@ -32,15 +34,18 @@ export default function AgentChip({ sessionId, agents }: { sessionId: string; ag
           <>
             <div className="iv-pop-title">{running ? 'Sub-agent yang sedang berjalan' : 'Sub-agent'}</div>
             {sorted.map(a => (
-              <button key={a.id} className="iv-pop-item" onClick={() => { setOpenId(a.id); close() }}>
-                <span>
-                  <span className="n">{a.description}</span>
-                  <small>{a.name} · {a.status === 'running' ? 'berjalan' : a.status === 'error' ? 'gagal' : 'selesai'}</small>
-                </span>
-                <span className="ck">
-                  {a.status === 'running' ? <i className="iv-dot run" /> : a.status === 'done' ? <I n="check" s={16} w={2.2} /> : <i className="iv-dot err" />}
-                </span>
-              </button>
+              <div key={a.id} className="iv-agent-row">
+                <button className="iv-pop-item" onClick={() => { setOpenId(a.id); close() }}>
+                  <span>
+                    <span className="n">{a.description}</span>
+                    <small>{a.name} · {label(a)}</small>
+                  </span>
+                  <span className="ck">
+                    {a.status === 'running' ? <i className="iv-dot run" /> : a.status === 'done' ? <I n="check" s={16} w={2.2} /> : <i className="iv-dot err" />}
+                  </span>
+                </button>
+                {a.status === 'running' && a.stoppable ? <button className="iv-btn-mini" onClick={() => c.stopAgent(sessionId, a.id)} title="Hentikan sub-agent ini saja">Hentikan</button> : null}
+              </div>
             ))}
           </>
         )}
@@ -79,7 +84,7 @@ function AgentDrawer({ sessionId, agent, onClose }: { sessionId: string; agent: 
   })
 
   return (
-    <Drawer title={agent.description} sub={`${agent.name} · ${running ? 'berjalan' : agent.status === 'error' ? 'gagal' : 'selesai'}`} onClose={onClose} wide>
+    <Drawer title={agent.description} sub={`${agent.name} · ${label(agent)}`} onClose={onClose} wide>
       <div ref={body} className="iv-agent-body">
         {!items ? <div className="iv-top-note"><span className="iv-spin" style={{ display: 'inline-block' }} /> Memuat…</div> : null}
         {nodes.map((n, i) => n.kind === 'tools'

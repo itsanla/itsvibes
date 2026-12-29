@@ -83,7 +83,8 @@ export type ChatItem =
 export interface ShellTask { id: string; type: string; description: string }
 
 // sub-agent (tool Task/Agent) yang dijalankan sesi; itemnya hanya tersimpan selama sesi hidup di server
-export interface AgentInfo { id: string; name: string; description: string; status: 'running' | 'done' | 'error'; startedAt: number; endedAt?: number }
+// stoppable: proses Claude Code yang hidup mengenal agen ini, jadi bisa dihentikan sendiri lewat stopAgent
+export interface AgentInfo { id: string; name: string; description: string; status: 'running' | 'done' | 'error' | 'stopped'; startedAt: number; endedAt?: number; stoppable?: boolean }
 
 export interface HistoryPage {
   items: ChatItem[]
@@ -178,7 +179,8 @@ export type ClientMessage =
   | { t: 'agents'; sessionId: string } // minta daftar sub-agent sesi (dari disk, juga untuk sesi yang tidak aktif)
   | { t: 'setCompactWindow'; tokens: number }
   | { t: 'answer'; answer: Answer }
-  | { t: 'interrupt'; sessionId: string }
+  | { t: 'interrupt'; sessionId: string } // hanya giliran utama; sub-agent tetap berjalan
+  | { t: 'stopAgent'; sessionId: string; agentId: string }
   | { t: 'mode'; sessionId: string; mode: PermissionMode }
   | { t: 'stop'; sessionId: string }
   | { t: 'focus'; sessionId: string | null; visible: boolean }

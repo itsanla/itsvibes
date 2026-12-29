@@ -866,6 +866,10 @@ class Client {
     this.raw({ t: 'interrupt', sessionId: id })
   }
 
+  stopAgent(sessionId: string, agentId: string) {
+    if (!this.raw({ t: 'stopAgent', sessionId, agentId })) this.showToast('Belum tersambung ke Bima')
+  }
+
   stop(id: string) {
     this.raw({ t: 'stop', sessionId: id })
   }

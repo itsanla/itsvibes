@@ -115,6 +115,8 @@ export class Run {
   private compacting = false
   private shells: ShellTask[] = []
   private agents = new Map<string, { info: AgentInfo; items: ChatItem[] }>()
+  // tugas Claude Code di balik tiap sub-agent (kunci: id pemanggilan Task); background = tidak menahan giliran utama
+  private agentTasks = new Map<string, { taskId: string; background: boolean; nested: boolean }>()
   private compactingSince = 0
   private turnSince = 0 // awal respons yang sedang dikerjakan
   private lastItem: ChatItem | null = null // item percakapan terakhir selain catatan sistem
@@ -150,6 +152,7 @@ export class Run {
         settings: { autoCompactWindow: opts.compactWindow, ...hub.modelPicker(this.source) },
         mcpServers: browserMcp(),
         includePartialMessages: true,
+        perTaskStopAffordance: true, // tanpa ini interrupt ikut mematikan sub-agent; agen dihentikan satu per satu lewat stopAgent
         permissionMode: this.mode,
         allowDangerouslySkipPermissions: true, // supaya mode bypass bisa dipilih dari HP
         systemPrompt: { type: 'preset', preset: 'claude_code', append: CRED_PROMPT },
@@ -216,7 +219,7 @@ export class Run {
       this.agents.set(id, a)
       if (this.sessionId) this.hub.events.toAll(this.statusMessage())
     }
-    if (a.info.status !== 'running') {
+    if (a.info.status !== 'running' && !this.agentTasks.has(id)) {
       // agen yang dilanjutkan (SendMessage) memakai id Task aslinya: aktif lagi
       a.info.status = 'running'
       a.info.endedAt = undefined
@@ -225,6 +228,27 @@ export class Run {
     a.items.push(item)
     if (a.items.length > 400) a.items.splice(0, a.items.length - 400)
     this.hub.events.toSubscribers(this.sessionId, { t: 'agentItem', sessionId: this.sessionId, agentId: id, item })
+  }
+
+  // status sub-agent mengikuti kejadian tugas dari Claude Code, bukan giliran utama: agen latar hidup melewati giliran itu
+  private agentStarted(id: string, taskId: string, m: { description: string; subagent_type?: string; is_backgrounded?: boolean; spawn_depth?: number }) {
+    this.agentTasks.set(id, { taskId, background: !!m.is_backgrounded, nested: (m.spawn_depth ?? 1) > 1 })
+    const a = this.agents.get(id)
+    if (a) Object.assign(a.info, { status: 'running', endedAt: undefined, stoppable: true })
+    else this.agents.set(id, { info: { id, name: m.subagent_type || 'agent', description: m.description, status: 'running', startedAt: Date.now(), stoppable: true }, items: [] })
+    if (this.sessionId) this.hub.events.toAll(this.statusMessage())
+  }
+
+  private agentEnded(id: string, status: AgentInfo['status']) {
+    const a = this.agents.get(id)
+    if (a?.info.status !== 'running') return
+    a.info.status = status
+    a.info.endedAt = Date.now()
+    if (this.sessionId) this.hub.events.toAll(this.statusMessage())
+  }
+
+  private agentOfTask(taskId: string) {
+    for (const [id, t] of this.agentTasks) if (t.taskId === taskId) return id
   }
 
   private item(item: ChatItem) {
@@ -238,13 +262,12 @@ export class Run {
       if (this.sessionId) this.hub.events.toAll(this.statusMessage())
     } else if (item.k === 'tool_result') {
       const a = this.agents.get(item.toolUseId)
-      if (a && a.info.status === 'running') {
-        a.info.status = item.isError ? 'error' : 'done'
-        a.info.endedAt = Date.now()
+      // agen latar: hasil Task hanya tanda "sudah diluncurkan", selesainya lewat task_notification
+      if (a && !this.agentTasks.get(item.toolUseId)?.background && !a.items.some(i => i.id === `${item.id}-final`)) {
         // jawaban akhir sub-agent tidak datang sebagai pesan sidechain, hanya sebagai hasil Task
         const last = a.items[a.items.length - 1]
         if (!(last?.k === 'assistant' && last.text === item.text)) this.agentItem(item.toolUseId, { k: 'assistant', id: `${item.id}-final`, ts: item.ts, text: item.text })
-        this.hub.events.toAll(this.statusMessage())
+        this.agentEnded(item.toolUseId, item.isError ? 'error' : 'done')
       }
     }
     if (item.k !== 'system') this.lastItem = item
@@ -324,6 +347,7 @@ export class Run {
       for (const p of this.pending.values()) p.resolve({ behavior: 'deny', message: 'Sesi dihentikan' })
       this.pending.clear()
       this.shells = []
+      for (const id of this.agents.keys()) this.agentEnded(id, 'stopped') // agen ikut mati bersama prosesnya
       this.compactingSince = 0
       this.setStatus('closed')
       this.hub.remove(this)
@@ -413,11 +437,27 @@ export class Run {
       }
       return
     }
+    if (m.type === 'system' && m.subtype === 'task_started') {
+      if (m.task_type === 'local_agent' && m.tool_use_id && !m.ambient) this.agentStarted(m.tool_use_id, m.task_id, m)
+      return
+    }
+    if (m.type === 'system' && m.subtype === 'task_updated') {
+      const t = this.agentTasks.get(this.agentOfTask(m.task_id) ?? '')
+      if (t && m.patch.is_backgrounded !== undefined) t.background = m.patch.is_backgrounded
+      return
+    }
+    if (m.type === 'system' && m.subtype === 'task_notification') {
+      const id = this.agentOfTask(m.task_id)
+      if (id) this.agentEnded(id, m.status === 'completed' ? 'done' : m.status === 'failed' ? 'error' : 'stopped')
+      return
+    }
     if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
       // set penuh, bukan selisih; agen dan tugas ambient tidak dihitung sebagai shell
       this.shells = m.tasks
         .filter(t => !t.ambient && (t.task_type === 'local_bash' || t.task_type === 'monitor_mcp' || t.task_type === 'monitor'))
         .map(t => ({ id: t.task_id, type: t.task_type, description: t.description }))
+      // jaga-jaga kalau task_notification terlewat: agen latar yang hilang dari daftar berarti sudah selesai
+      for (const [id, t] of this.agentTasks) if (t.background && !m.tasks.some(x => x.task_id === t.taskId)) this.agentEnded(id, 'done')
       if (this.sessionId) this.hub.events.toAll(this.statusMessage())
       return
     }
@@ -431,8 +471,8 @@ export class Run {
     }
     if (m.type === 'result') {
       this.compactingSince = 0
-      // giliran utama selesai: agen yang dilanjutkan (tanpa tool_result sendiri) ikut selesai
-      for (const a of this.agents.values()) if (a.info.status === 'running') { a.info.status = 'done'; a.info.endedAt = Date.now() }
+      // giliran utama selesai: agen yang menahannya ikut selesai, agen latar tetap berjalan
+      for (const id of this.agents.keys()) if (!this.agentTasks.get(id)?.background) this.agentEnded(id, 'done')
       // pesan penutup dikirim ulang dengan lama responsnya; aplikasi mengganti item ber-id sama
       if (this.lastItem?.k === 'assistant' && this.turnSince && !this.compacting) this.item({ ...this.lastItem, took: Date.now() - this.turnSince })
       this.lastItem = null
@@ -517,8 +557,19 @@ export class Run {
     return true
   }
 
+  // Hentikan hanya giliran utama. Agen yang sedang ditunggu giliran itu dipindah ke latar dulu supaya tidak ikut mati;
+  // dibatasi waktu karena tombol Hentikan harus tetap bekerja walau pemindahannya macet.
   async interrupt() {
+    const waiting = [...this.agentTasks].filter(([id, t]) => !t.background && !t.nested && this.agents.get(id)?.info.status === 'running')
+    await Promise.all(waiting.map(([id]) => withTimeout(this.q.backgroundTasks(id), 2000).catch(() => false)))
     await this.q.interrupt().catch(() => undefined)
+  }
+
+  async stopAgent(id: string): Promise<boolean> {
+    const t = this.agentTasks.get(id)
+    if (!t || this.agents.get(id)?.info.status !== 'running') return false
+    await this.q.stopTask(t.taskId)
+    return true
   }
 
   async setMode(mode: PermissionMode) {

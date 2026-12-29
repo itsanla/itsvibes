@@ -344,6 +344,7 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-pop-item:hover { background: var(--hover); }
 .iv-pop-item .n { font-weight: 600; } .iv-pop-item small { display: block; color: var(--dim); font-size: 12px; }
 .iv-pop-item .ck { margin-left: auto; color: var(--blue); flex: none; margin-top: 2px; }
+.iv-agent-row { display: flex; align-items: center; gap: 6px; } .iv-agent-row .iv-pop-item { flex: 1; min-width: 0; } .iv-agent-row .iv-btn-mini { flex: none; margin-right: 6px; color: var(--err); }
 .iv-pop hr { border: 0; border-top: 1px solid var(--border); margin: 6px 4px; }
 .iv-seg { display: flex; gap: 4px; padding: 4px 6px 8px; flex-wrap: wrap; }
 .iv-seg button { padding: 5px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; font-weight: 600; color: var(--dim); }

@@ -766,6 +766,9 @@ async function onMessage(c: Conn, m: ClientMessage) {
       return
     case 'interrupt':
       return hub.runs.get(m.sessionId)?.interrupt()
+    case 'stopAgent':
+      if (!await hub.runs.get(m.sessionId)?.stopAgent(String(m.agentId))) sendTo(c, { t: 'error', sessionId: m.sessionId, message: 'Sub-agent itu sudah tidak berjalan' })
+      return
     case 'mode':
       return hub.runs.get(m.sessionId)?.setMode(m.mode)
     case 'stop':

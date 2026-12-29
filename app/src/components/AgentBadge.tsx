@@ -12,7 +12,7 @@ type Tool = Extract<ChatItem, { k: 'tool' }>
 type ToolResult = Extract<ChatItem, { k: 'tool_result' }>
 type Node = { kind: 'tools'; tools: Tool[] } | { kind: 'item'; item: ChatItem }
 
-const label = (a: AgentInfo) => (a.status === 'running' ? 'berjalan' : a.status === 'error' ? 'gagal' : 'selesai')
+const label = (a: AgentInfo) => (a.status === 'running' ? 'berjalan' : a.status === 'error' ? 'gagal' : a.status === 'stopped' ? 'dihentikan' : 'selesai')
 
 // Lencana sub-agent: ketuk untuk daftar sub-agent sesi ini, ketuk salah satu untuk melihat percakapan eksekusinya.
 export default function AgentBadge({ sessionId, agents }: { sessionId: string; agents: AgentInfo[] }) {
@@ -35,6 +35,7 @@ export default function AgentBadge({ sessionId, agents }: { sessionId: string; a
 
 // daftar sub-agent sesi ini (berjalan dan selesai), lalu percakapan eksekusi satu sub-agent di halaman kedua
 export function AgentSheet({ sessionId, agents, visible, onClose }: { sessionId: string; agents: AgentInfo[]; visible: boolean; onClose: () => void }) {
+  const c = useClient()
   const [openId, setOpenId] = useState<string | null>(null)
   const sorted = [...agents].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
   const current = agents.find(a => a.id === openId)
@@ -54,7 +55,10 @@ export function AgentSheet({ sessionId, agents, visible, onClose }: { sessionId:
               <Text style={s.itemTitle} numberOfLines={2}>{a.description}</Text>
               <Text style={s.itemSub}>{a.name} · {label(a)}</Text>
             </View>
-            <View style={[s.dot, a.status === 'done' && { backgroundColor: C.faint }, a.status === 'error' && { backgroundColor: C.err }]} />
+            <View style={[s.dot, a.status === 'done' && { backgroundColor: C.faint }, (a.status === 'error' || a.status === 'stopped') && { backgroundColor: C.err }]} />
+            {a.status === 'running' && a.stoppable ? (
+              <Pressable style={s.stop} hitSlop={6} onPress={() => c.stopAgent(sessionId, a.id)}><Text style={s.stopText}>Hentikan</Text></Pressable>
+            ) : null}
           </Pressable>
         ))
       ) : (
@@ -101,6 +105,8 @@ const s = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.ok },
   text: { color: C.text, fontSize: 13 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderRadius: 18, padding: 14, marginBottom: 10 },
+  stop: { borderWidth: 1, borderColor: C.err, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6 },
+  stopText: { color: C.err, fontSize: 13, fontWeight: '600' },
   itemTitle: { color: C.text, fontSize: 15, fontWeight: '600' },
   itemSub: { color: C.dim, fontSize: 13, marginTop: 2 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 },
