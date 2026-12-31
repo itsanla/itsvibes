@@ -52,7 +52,8 @@ export default function SessionView({ id }: { id: string }) {
   const run = c.runs.get(id)
   const summary = c.sessions.find(x => x.id === id)
   const status = run?.status ?? summary?.status ?? 'closed'
-  const busy = status === 'running' || status === 'starting' || status === 'waiting'
+  // menunggu tanpa giliran berjalan = izin dari sub-agent latar: tidak ada yang bisa dihentikan, pesan boleh langsung dikirim
+  const busy = status === 'running' || status === 'starting' || (status === 'waiting' && !!run?.turnSince)
   const items = chat?.items ?? EMPTY
   const { nodes, results } = useMemo(() => groupItems(items), [items])
 

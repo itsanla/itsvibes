@@ -144,7 +144,8 @@ export default function SessionScreen() {
     for (const ms of [60, 300, 700, 1200]) setTimeout(scrollToJump, ms)
   }, [c, id, nodes, scrollToJump])
 
-  const busy = status === 'running' || status === 'starting' || status === 'waiting'
+  // menunggu tanpa giliran berjalan = izin dari sub-agent latar: tidak ada yang bisa dihentikan, pesan boleh langsung dikirim
+  const busy = status === 'running' || status === 'starting' || (status === 'waiting' && !!run?.turnSince)
   const st = STATUS[status]
 
   // daftar sub-agent dari disk, supaya sesi yang tidak berjalan (atau baru direstart) tetap menampilkan riwayat sub-agent

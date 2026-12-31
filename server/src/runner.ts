@@ -118,7 +118,7 @@ export class Run {
   // tugas Claude Code di balik tiap sub-agent (kunci: id pemanggilan Task); background = tidak menahan giliran utama
   private agentTasks = new Map<string, { taskId: string; background: boolean; nested: boolean }>()
   private compactingSince = 0
-  private turnSince = 0 // awal respons yang sedang dikerjakan
+  private turnSince = 0 // awal giliran utama yang sedang dikerjakan, 0 kalau tidak ada
   private lastItem: ChatItem | null = null // item percakapan terakhir selain catatan sistem
   private closeAfterCompact = false
   private closed: (() => void)[] = []
@@ -287,8 +287,14 @@ export class Run {
   private setStatus(s: SessionStatus) {
     this.status = s
     if (s === 'idle' || s === 'closed') this.turnSince = 0
-    else this.turnSince ||= Date.now()
+    else if (s === 'running') this.turnSince ||= Date.now()
     if (this.sessionId) this.hub.events.toAll(this.statusMessage())
+  }
+
+  // status dari keadaan sebenarnya: izin yang diminta sub-agent bisa datang dan dijawab saat giliran utama sudah selesai,
+  // jadi menjawabnya tidak boleh menyalakan status "bekerja" (tidak ada giliran yang akan mengakhirinya)
+  private settle() {
+    this.setStatus(this.pending.size ? 'waiting' : this.turnSince ? 'running' : 'idle')
   }
 
   private get label() {
@@ -323,7 +329,8 @@ export class Run {
       origin: { kind: 'human' },
     } as SDKUserMessage)
     this.userItem(uuid, text, images)
-    this.setStatus(this.pending.size ? 'waiting' : 'running')
+    this.turnSince ||= Date.now()
+    this.settle()
   }
 
   userItem(uuid: string, text: string, images: ImageAttachment[]) {
@@ -386,7 +393,8 @@ export class Run {
       const mode = (m as { permissionMode?: PermissionMode }).permissionMode
       if (mode) this.mode = mode
       this.model ||= m.model
-      this.setStatus(this.pending.size ? 'waiting' : 'running')
+      this.turnSince ||= Date.now()
+      this.settle()
       return
     }
     if (m.type === 'stream_event') {
@@ -476,7 +484,8 @@ export class Run {
       // pesan penutup dikirim ulang dengan lama responsnya; aplikasi mengganti item ber-id sama
       if (this.lastItem?.k === 'assistant' && this.turnSince && !this.compacting) this.item({ ...this.lastItem, took: Date.now() - this.turnSince })
       this.lastItem = null
-      this.setStatus(this.pending.size ? 'waiting' : 'idle')
+      this.turnSince = 0
+      this.settle()
       this.tokensSentAt = 0
       if (this.tokens) this.setTokens(this.tokens)
       void this.hub.refreshPlan(this.source)
@@ -525,7 +534,7 @@ export class Run {
       o.signal.addEventListener('abort', () => {
         if (!this.pending.delete(id)) return
         resolve({ behavior: 'deny', message: 'Dibatalkan' })
-        this.setStatus(this.pending.size ? 'waiting' : 'running')
+        this.settle()
       })
       this.setStatus('waiting')
       const body = kind === 'question'
@@ -553,7 +562,7 @@ export class Run {
         updatedPermissions: a.remember && p.suggestions ? p.suggestions.map(s => ({ ...s, destination: 'session' as const })) : undefined,
       })
     }
-    this.setStatus(this.pending.size ? 'waiting' : 'running')
+    this.settle()
     return true
   }
 

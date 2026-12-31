@@ -4,7 +4,7 @@
 process.env.ITSVIBES_BROWSER = '0'
 const { Run } = await import('../src/runner.ts')
 const { deleteSessionFiles, findFile } = await import('../src/sessions.ts')
-import type { AgentInfo, ServerMessage } from '../../shared/protocol.ts'
+import type { AgentInfo, PermissionMode, ServerMessage } from '../../shared/protocol.ts'
 
 const source = process.env.ITSVIBES_SOURCE ?? 'claude'
 let failed = 0
@@ -18,16 +18,27 @@ const until = async (f: () => boolean, ms = 60_000) => {
   return false
 }
 
-async function scenario(background: boolean, stop: boolean) {
-  console.log(`== agen ${background ? 'latar' : 'yang ditunggu giliran utama'}, ${stop ? 'dihentikan sendiri' : 'dibiarkan selesai'}`)
+const cmd = (s: number) => `python3 -c "import time; time.sleep(${s}); print('BERES')"`
+function start(mode: PermissionMode) {
   const hub = {
     events: { toSubscribers() {}, toAll() {}, notify() {}, started() {}, viewed: () => [], appCount: () => 0 },
     pickModel: (_: string, model: string) => ({ model }), modelPicker: () => ({}), moved: () => false, sourceLabel: String,
     register() {}, remove() {}, refreshPlan: async () => undefined,
   }
-  const run = new Run(hub as never, { cwd: process.env.ITSVIBES_WORK!, mode: 'bypassPermissions', model: 'haiku', source: source as never, compactWindow: 200_000 })
+  return new Run(hub as never, { cwd: process.env.ITSVIBES_WORK!, mode, model: 'haiku', source: source as never, compactWindow: 200_000 })
+}
+async function finish(run: ReturnType<typeof start>) {
+  const closed = new Promise<void>(r => run.afterClose(r))
+  run.stop()
+  await closed
+  const f = findFile(run.sessionId)
+  if (f) deleteSessionFiles(f)
+}
+
+async function scenario(background: boolean, stop: boolean) {
+  console.log(`== agen ${background ? 'latar' : 'yang ditunggu giliran utama'}, ${stop ? 'dihentikan sendiri' : 'dibiarkan selesai'}`)
+  const run = start('bypassPermissions')
   const agent = (): AgentInfo | undefined => (run.statusMessage() as Extract<ServerMessage, { t: 'status' }>).agents?.[0]
-  const cmd = (s: number) => `python3 -c "import time; time.sleep(${s}); print('BERES')"`
   run.send(`Call the Agent tool exactly once with subagent_type general-purpose, description "uji", run_in_background ${background}, prompt: Run this bash command in the foreground with timeout 60000 and reply with its output: ${cmd(15)}` +
     (background ? `\nRight after launching it, run this yourself with Bash in the foreground, timeout 60000: ${cmd(40)}` : ''))
   ok('agen berjalan dan bisa dihentikan', await until(() => agent()?.status === 'running' && !!agent()?.stoppable))
@@ -46,13 +57,21 @@ async function scenario(background: boolean, stop: boolean) {
     ok('agen selesai sendiri', await until(() => agent()?.status === 'done', 40_000), agent()?.status)
     ok('hasil agen utuh', JSON.stringify(run.agentItems(agent()!.id)).includes('BERES'))
   }
-  const closed = new Promise<void>(r => run.afterClose(r))
-  run.stop()
-  await closed
-  const f = findFile(run.sessionId)
-  if (f) deleteSessionFiles(f)
+  await finish(run)
 }
 
-await Promise.all([scenario(true, true), scenario(true, false), scenario(false, true), scenario(false, false)])
+// sub-agent latar minta izin saat giliran utama sudah selesai; menjawabnya tidak boleh membuat sesi tampak bekerja terus
+async function permission() {
+  console.log('== izin sub-agent ditolak setelah giliran utama selesai')
+  const run = start('default')
+  const st = () => run.statusMessage() as Extract<ServerMessage, { t: 'status' }>
+  run.send(`Call the Agent tool exactly once with subagent_type general-purpose, description "uji", run_in_background true, prompt: Run this bash command once: ${cmd(1)} . If it is denied, reply DITOLAK and stop. After launching it, reply OK and end your turn immediately.`)
+  ok('izin diminta, giliran utama selesai', await until(() => st().status === 'waiting' && !st().turnSince), st().status)
+  ok('izin dijawab', run.answer({ requestId: st().pending[0].id, behavior: 'deny' }))
+  ok('status kembali menganggur', st().status === 'idle', st().status)
+  await finish(run)
+}
+
+await Promise.all([permission(), scenario(true, true), scenario(true, false), scenario(false, true), scenario(false, false)])
 console.log(failed ? `${failed} GAGAL` : 'semua lolos')
 process.exit(failed ? 1 : 0)
