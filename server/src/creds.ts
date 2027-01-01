@@ -552,6 +552,10 @@ export function scrub(text: string, env: Record<string, string>): string {
   return out
 }
 
+// berkas kredensial beserta salinannya; unduhan melewatinya karena ZIP mudah berpindah tangan
+export const isCredPath = (abs: string) =>
+  [CRED_FILE, LOCK_FILE, GOOGLE_ENV].some(f => abs === f || abs.startsWith(f + '.')) || abs === HISTORY_DIR || abs.startsWith(HISTORY_DIR + path.sep)
+
 // Penjaga di runner: tolak alat agen yang membaca berkas kredensial langsung. Berlaku juga di mode bypass karena lewat hook.
 const CRED_NAMES = /creds\.json|cred-lock\.json|google\.env|cred-history/
 export function touchesCredFile(tool: string, input: Record<string, unknown>): boolean {

@@ -8,13 +8,14 @@ import type { FolderShortcut, TreeEntry, TreeListing, TreeSearch, TreeSearchHit 
 
 // Mode Folder di sidebar web: pintasan folder (disimpan di Bima supaya laptop dan HP melihat daftar yang sama)
 // dan pohon berkas yang dimuat satu folder per permintaan. Hanya membaca: tidak ada buat/hapus/ganti nama berkas.
+// Unduhan berkas dan ZIP ada di download.ts.
 
 const FILE = path.join(STATE_DIR, 'folders.json')
 const MAX_SHORTCUTS = 100
 const MAX_ENTRIES = 2000 // folder berisi ribuan berkas dipotong, sisanya hanya dihitung
 const MAX_COUNTED = 300 // jumlah isi subfolder hanya dihitung kalau subfolder sebanyak ini atau kurang
 // disembunyikan bawaan, tampil lewat "Tampilkan semua"
-const HIDDEN = new Set(['node_modules', '.next', '.git', 'dist', 'build', '.venv', '__pycache__', '.cache', '.expo', '.turbo', '.DS_Store'])
+export const HIDDEN = new Set(['node_modules', '.next', '.git', 'dist', 'build', '.venv', '__pycache__', '.cache', '.expo', '.turbo', '.DS_Store'])
 
 export class FolderError extends Error {
   status: number
@@ -35,6 +36,8 @@ function roots(): string[] {
   })
 }
 
+export const inRoots = (real: string) => roots().some(r => real === r || real.startsWith(r + path.sep))
+
 // path dari klien (absolut atau ~/...) diselesaikan dulu (realpath) supaya ../ dan symlink keluar folder yang diizinkan tidak lolos
 export function resolveDir(raw: string): string {
   let p = String(raw ?? '').trim()
@@ -47,7 +50,7 @@ export function resolveDir(raw: string): string {
   } catch {
     throw new FolderError(404, 'Folder tidak ditemukan: ' + p)
   }
-  if (!roots().some(r => real === r || real.startsWith(r + path.sep))) throw new FolderError(403, 'Folder ini di luar folder yang diizinkan (~, /Data_A/project, /tmp)')
+  if (!inRoots(real)) throw new FolderError(403, 'Folder ini di luar folder yang diizinkan (~, /Data_A/project, /tmp)')
   if (!fs.statSync(real).isDirectory()) throw new FolderError(400, 'Bukan folder: ' + p)
   try {
     fs.accessSync(real, fs.constants.R_OK | fs.constants.X_OK)

@@ -121,6 +121,10 @@ button.iv-fv-crumb:hover { background: var(--hover); color: var(--text); }
 .iv-fv-crumb.cur { color: var(--text); font-weight: 700; }
 .iv-fv-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px 28px; }
 .iv-fv-list { max-width: 980px; margin: 0 auto; }
+.iv-fv-body { user-select: none; }
+.iv-fv-row.sel, .iv-fv-row.sel:hover, .iv-fv-card.sel, .iv-fv-card.sel:hover { background: rgba(217,119,87,.2); opacity: 1; }
+.iv-marquee { position: fixed; z-index: 20; border: 1px solid var(--accent); border-radius: 3px; background: rgba(217,119,87,.14); pointer-events: none; }
+.iv-selbar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px; width: max-content; margin: 12px auto 0; padding: 7px 8px 7px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel2); box-shadow: 0 8px 28px #000a; font-size: 13px; font-weight: 600; }
 .iv-fv-row { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); font-size: 14px; cursor: pointer; user-select: none; }
 .iv-fv-row:hover { background: var(--hover); }
 .iv-fv-row.dim { opacity: .5; }

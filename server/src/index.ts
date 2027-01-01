@@ -19,6 +19,7 @@ import { BrowserHost, type Viewer } from './browser.ts'
 import { BROWSER_ENABLED, DEFAULT_CWD, HOST, PORT, UPLOADS_DIR, VERSION, WEB_DIR } from './config.ts'
 import { Hub } from './runner.ts'
 import { OFFICE, officePdf } from './preview.ts'
+import { downloadApi, sendDownload } from './download.ts'
 import { foldersApi } from './folders.ts'
 import { lastApi } from './last.ts'
 import { PROMPTS_MAX, promptsApi } from './prompts.ts'
@@ -353,6 +354,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { location: await googleCallback(url.searchParams), 'cache-control': 'no-store' })
       return res.end()
     }
+    // tautan unduhan dibuka browser tanpa header token; tiketnya sendiri acak dan berumur pendek
+    if (url.pathname.startsWith('/api/download/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (sendDownload(req, res, url.pathname.slice('/api/download/'.length))) return
+      return json(res, 404, { error: 'Tautan unduhan sudah tidak berlaku, ulangi dari daftar berkas' })
+    }
     if (url.pathname.startsWith('/api/')) {
       if (!authed(req, url)) {
         await new Promise(r => setTimeout(r, 500))
@@ -373,6 +379,7 @@ const server = http.createServer(async (req, res) => {
         const method = req.method ?? 'GET'
         return json(res, ...(await foldersApi(method, url, method === 'GET' ? {} : await body(req))))
       }
+      if (url.pathname === '/api/download' && req.method === 'POST') return json(res, ...(await downloadApi(await body(req, 1024 * 1024))))
       // sesi dan folder terakhir dibuka, per perangkat (web atau mobile)
       if (url.pathname === '/api/last') {
         const method = req.method ?? 'GET'

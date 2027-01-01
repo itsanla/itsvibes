@@ -85,6 +85,9 @@ deploy/build-web.sh      # hasil ke ~/.itsvibes/state/web, langsung tampil tanpa
   perangkat), pohon dimuat satu folder per permintaan (`/api/tree`, hanya membaca, di dalam ~, /Data_A/project, /tmp),
   node_modules/.git/isi .gitignore disembunyikan, tanda git status, klik gambar/pdf/Office membuka drawer pratinjau.
   Uji tanpa kuota: `server/test/folders.ts`.
+- Di web, item folder bisa diblok (seret kotak, Ctrl/Shift+klik, Ctrl+A) lalu diunduh; folder dan banyak item menjadi ZIP
+  (`POST /api/download` memberi tiket berumur 2 menit, maks 20.000 item atau 4 GB, berkas kredensial tidak ikut;
+  `server/src/download.ts`, uji `server/test/download.ts`).
 - Terminal dan edit berkas (web dan Android memakai halaman yang sama dari `viewer/`: `/terminal.html` xterm.js dan
   `/editor.html` CodeMirror 6, token di fragmen URL; web membukanya di iframe, Android di WebView).
   Terminal: WebSocket `/ws/terminal` + `node-pty` (`server/src/terminal.ts`), shell sungguhan sebagai user server, jadi

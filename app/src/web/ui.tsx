@@ -78,6 +78,7 @@ const PATHS: Record<string, string[]> = {
   arrowLeft: ['M19 12H5', 'M11 6l-6 6 6 6'],
   arrowRight: ['M5 12h14', 'M13 6l6 6-6 6'],
   upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M5 20h14'],
+  download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
   expand: ['M14 4h6v6', 'M20 4l-7 7', 'M10 20H4v-6', 'M4 20l7-7'],
   shrink: ['M13 5v6h6', 'M20 4l-7 7', 'M11 19v-6H5', 'M4 20l7-7'],

@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router'
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { FolderShortcut, TreeEntry, TreeListing } from '../../../shared/protocol'
 import { useClient } from '../lib/client'
@@ -10,10 +10,11 @@ import { GitMark, RowMenu, errText, histGo, histLen, join, openFolder, pushHist,
 import { openCode } from './project'
 import { TerminalButton } from './Terminal'
 import { I, Popover, copyText, setUI, useContextMenu, useUI } from './ui'
+import { useSelect } from './useSelect'
 
 // Penjelajah berkas di area utama (menggantikan tampilan chat), seperti drive: header dengan riwayat,
 // breadcrumb, pencarian, dan menu penampilan; di bawahnya isi satu folder atau hasil pencarian.
-// Folder yang dibuka ada di ?path=; satu folder dimuat per permintaan.
+// Folder yang dibuka ada di ?path=; satu folder dimuat per permintaan. Item bisa diblok lalu diunduh (useSelect).
 
 const KEY = 'itsvibes.folders'
 type Sort = 'name' | 'mtime' | 'size'
@@ -113,6 +114,21 @@ export default function FolderView() {
   }
   const pin = (p: string) => c.addFolder(p).then(l => { setShortcuts(l); c.showToast('Disematkan sebagai pintasan') }, e => c.showToast(errText(e)))
 
+  // tautan unduhan diklik lewat elemen sementara; browser menyimpannya tanpa meninggalkan halaman
+  const download = (paths: string[]) => {
+    c.showToast('Menyiapkan unduhan…')
+    c.download(paths, prefs.all).then(
+      d => {
+        const a = document.createElement('a')
+        a.href = d.url
+        a.download = d.name
+        a.click()
+        c.showToast(d.skipped ? `Mengunduh ${d.name} (${d.skipped} item dilewati)` : `Mengunduh ${d.name}`)
+      },
+      e => c.showToast(errText(e)),
+    )
+  }
+
   // satu menu untuk titik tiga dan klik kanan
   const entryMenu = (p: string, dir: boolean) => (close: () => void) => (
     <>
@@ -126,6 +142,7 @@ export default function FolderView() {
           <button className="iv-pop-item" onClick={() => { close(); void pin(p) }}><span className="n">Sematkan sebagai pintasan</span></button>
         </>
       ) : null}
+      <button className="iv-pop-item" onClick={() => { close(); download([p]) }}><span className="n">{dir ? 'Unduh sebagai ZIP' : 'Unduh'}</span></button>
       <button className="iv-pop-item" onClick={() => { copyText(p); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
     </>
   )
@@ -141,6 +158,7 @@ export default function FolderView() {
       {c.terminalEnabled ? <button className="iv-pop-item" onClick={() => { close(); setUI({ terminal: p }) }}><span className="n">Buka terminal di sini</span></button> : null}
       <hr />
       <button className="iv-pop-item" onClick={() => { close(); void pin(p) }}><span className="n">Sematkan sebagai pintasan</span></button>
+      <button className="iv-pop-item" onClick={() => { close(); download([p]) }}><span className="n">Unduh folder ini sebagai ZIP</span></button>
       <button className="iv-pop-item" onClick={() => { copyText(p); c.showToast('Path folder disalin'); close() }}><span className="n">Salin path folder</span></button>
     </>
   )
@@ -149,6 +167,37 @@ export default function FolderView() {
   const cur = res && res.path === path ? res : undefined
   const d = cur?.data
   const entries = d ? sortEntries(d.entries, prefs.sort) : []
+
+  const select = useSelect(path, entries.map(e => e.name), !!path && !search.active && !preview)
+  const picked = entries.filter(e => select.sel.has(e.name))
+  const pickedPaths = picked.map(e => join(path!, e.name))
+  const zipped = picked.length > 1 || !!picked[0]?.dir
+  // item di dalam pilihan (lebih dari satu) bermenu untuk semuanya; di luar pilihan hanya untuk dirinya
+  const itemMenu = (e: TreeEntry) => {
+    if (!select.sel.has(e.name) || select.sel.size < 2) return entryMenu(join(path!, e.name), e.dir)
+    return function selectionMenu(close: () => void) {
+      return (
+        <>
+          <button className="iv-pop-item" onClick={() => { close(); download(pickedPaths) }}><span className="n">Unduh {picked.length} item (ZIP)</span></button>
+          <button className="iv-pop-item" onClick={() => { copyText(pickedPaths.join('\n')); c.showToast('Path disalin'); close() }}><span className="n">Salin path</span></button>
+          <button className="iv-pop-item" onClick={() => { close(); select.clear() }}><span className="n">Batal pilih</span></button>
+        </>
+      )
+    }
+  }
+  const itemProps = (e: TreeEntry) => ({
+    'data-name': e.name,
+    'aria-selected': select.sel.has(e.name),
+    onClick: (k: ReactMouseEvent) => {
+      if (select.pick(k, e.name)) return
+      if (e.dir) openFolder(join(path!, e.name))
+      else setPreview(join(path!, e.name))
+    },
+    onContextMenu: (k: ReactMouseEvent) => {
+      if (!select.sel.has(e.name)) select.clear()
+      ctx(itemMenu(e))(k)
+    },
+  })
 
   // menu penampilan: dipakai di bilah breadcrumb (titik tiga) dan di bilah pencarian (ikon pengaturan)
   const viewMenu = (icon: ReactNode, title: string) => (
@@ -239,7 +288,7 @@ export default function FolderView() {
         {path ? <TerminalButton cwd={path} /> : null}
         <button className="iv-icon-btn" onClick={() => setTick(t => t + 1)} title="Muat ulang isi folder"><I n="refresh" s={16} /></button>
       </div>
-      <div className="iv-fv-body" onContextMenu={path ? ctx(hereMenu(path)) : undefined}>
+      <div className="iv-fv-body" {...select.bind} onContextMenu={path ? ctx(hereMenu(path)) : undefined}>
         <div className="iv-fv-list">
           {!path ? <div className="iv-fv-note">Pilih pintasan folder di sidebar untuk melihat isinya.</div> : null}
           {path && !cur && !search.active ? <div className="iv-fv-note"><span className="iv-spin" /> Memuat…</div> : null}
@@ -269,20 +318,18 @@ export default function FolderView() {
             <>
               {prefs.view === 'list' ? entries.map(e => {
                 const p = join(path!, e.name)
-                const click = () => (e.dir ? openFolder(p) : setPreview(p))
                 return (
                   <div
                     key={e.name}
                     role="button"
                     tabIndex={0}
-                    className={`iv-fv-row${e.hidden ? ' dim' : ''}`}
+                    className={`iv-fv-row${e.hidden ? ' dim' : ''}${select.sel.has(e.name) ? ' sel' : ''}`}
                     title={p}
-                    onClick={click}
-                    onContextMenu={ctx(entryMenu(p, e.dir))}
+                    {...itemProps(e)}
                     onKeyDown={k => {
                       if (k.target === k.currentTarget && (k.key === 'Enter' || k.key === ' ')) {
                         k.preventDefault()
-                        click()
+                        k.currentTarget.click()
                       }
                     }}
                   >
@@ -292,16 +339,15 @@ export default function FolderView() {
                     {!e.dir ? <span className="iv-fv-sub">{fmtSize(e.size)}</span> : null}
                     <span className="iv-fv-sub">{fmtTime(e.mtime)}</span>
                     <GitMark code={e.git} />
-                    <RowMenu>{entryMenu(p, e.dir)}</RowMenu>
+                    <RowMenu>{itemMenu(e)}</RowMenu>
                   </div>
                 )
               }) : (
                 <div className="iv-fv-grid">
                   {entries.map(e => {
                     const p = join(path!, e.name)
-                    const click = () => (e.dir ? openFolder(p) : setPreview(p))
                     return (
-                      <button key={e.name} className={`iv-fv-card${e.hidden ? ' dim' : ''}`} title={p} onClick={click} onContextMenu={ctx(entryMenu(p, e.dir))}>
+                      <button key={e.name} className={`iv-fv-card${e.hidden ? ' dim' : ''}${select.sel.has(e.name) ? ' sel' : ''}`} title={p} {...itemProps(e)}>
                         <span className="iv-fv-card-ico" style={e.dir ? { color: 'var(--accent)' } : undefined}><I n={e.dir ? 'folder' : 'file'} s={34} w={1.4} /></span>
                         <span className="iv-fv-card-name">{e.name}</span>
                         <span className="iv-fv-sub">{e.dir ? (e.count !== undefined ? `${e.count} item` : '') : fmtSize(e.size)}</span>
@@ -316,7 +362,15 @@ export default function FolderView() {
             </>
           )}
         </div>
+        {picked.length && !search.active ? (
+          <div className="iv-selbar">
+            <span>{picked.length} dipilih</span>
+            <button className="iv-btn-mini primary" onClick={() => download(pickedPaths)}><I n="download" s={14} /> {zipped ? 'Unduh ZIP' : 'Unduh'}</button>
+            <button className="iv-icon-btn" onClick={select.clear} title="Batal pilih (Esc)"><I n="close" s={14} /></button>
+          </div>
+        ) : null}
       </div>
+      {select.box ? <div className="iv-marquee" style={select.box} /> : null}
       {menu}
       {preview ? createPortal(<FilePreview path={preview} onClose={() => setPreview(null)} />, document.body) : null}
     </div>

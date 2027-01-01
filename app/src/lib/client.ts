@@ -235,6 +235,19 @@ class Client {
     return (await res.json()) as { path: string; name: string; size: number }
   }
 
+  // unduh berkas atau folder dari Bima: tautannya dibuka browser (langsung ke disk) dengan tiket, bukan token.
+  // Banyak item atau folder menjadi satu ZIP; all = ikutkan yang disembunyikan di mode Folder
+  async download(paths: string[], all: boolean): Promise<{ url: string; name: string; skipped: number }> {
+    try {
+      const r = await this.api<{ id: string; name: string; skipped: number }>('/api/download', 'POST', { paths, all })
+      return { url: `${this.url}/api/download/${r.id}`, name: r.name, skipped: r.skipped }
+    } catch (e) {
+      // web langsung baru begitu dibangun, server baru setelah direstart
+      if ((e as { status?: number }).status === 404 && (e as Error).message === 'Tidak ada') throw new Error('Server belum diperbarui: tekan Restart server di kiri bawah')
+      throw e
+    }
+  }
+
   // gambar/PDF dari Bima sebagai blob (token lewat header, bukan URL)
   async fetchFile(path: string, cwd?: string): Promise<{ url: string; type: string; name: string }> {
     await this.init()

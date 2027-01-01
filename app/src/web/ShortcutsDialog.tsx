@@ -16,6 +16,7 @@ const ROWS: [string[], string][] = [
   [['Ctrl', '\\'], 'Tampilkan atau sembunyikan panel penggunaan'],
   [['/'], 'Fokus ke kolom ketik'],
   [['Ctrl', 'V'], 'Tempel gambar dari clipboard'],
+  [['Ctrl', 'A'], 'Di Folder: pilih semua (juga seret kotak, Ctrl+klik, Shift+klik; Esc batal)'],
   [['?'], 'Bantuan ini'],
 ]
 
